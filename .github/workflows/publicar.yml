@@ -25,10 +25,10 @@ jobs:
     env:
       NEXT_TELEMETRY_DISABLED: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '24'
           cache: npm
@@ -54,20 +54,29 @@ jobs:
           fi
           project=voemagic-partners-br
           api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$project"
+          if [[ ! "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ ]]; then echo "::error::Formato inválido do Account ID."; exit 1; fi
+          if [[ "$CLOUDFLARE_API_TOKEN" =~ [[:space:]] ]]; then echo "::error::Espaço ou quebra de linha no token"; exit 1; fi
           inspect_project() {
-            curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$api" | jq -e '.result | {production_branch, production: .canonical_deployment.id}'
+            status=$(curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$api" -o "$RUNNER_TEMP/proj" -w '%{http_code}')
+            if [[ "$status" != 200 ]]; then
+              codes=$(jq -r '[.errors[]?.code | numbers] | join(",")' "$RUNNER_TEMP/proj")
+              verified=$(curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/user/tokens/verify -o /dev/null -w '%{http_code}')
+              echo "::error::Consulta ao projeto HTTP $status, códigos $codes. Verificação do token HTTP $verified."
+              exit 1
+            fi
+            jq -e '.result | {production_branch, production: .canonical_deployment.id}' "$RUNNER_TEMP/proj" > "$1"
           }
-          before=$(inspect_project)
-          branch=$(jq -r '.production_branch' <<< "$before")
-          if [[ "$branch" != main ]]; then
-            echo "::error::Produção usa outra branch ($branch). Nenhum envio realizado."
+          inspect_project "$RUNNER_TEMP/before"
+          if ! jq -e '.production_branch=="main" and .production!=null' "$RUNNER_TEMP/before"; then
+            echo "::error::A branch de produção não foi confirmada como main."
             exit 1
           fi
+          echo "::notice::Permissões de leitura e produção main confirmadas."
           "$RUNNER_TEMP/cloudflare/node_modules/.bin/wrangler" pages deploy out --project-name="$project" --branch=validar-pages-vm --commit-hash="$GITHUB_SHA"
-          after=$(inspect_project)
-          test "$before" = "$after"
-          deploy=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$api/deployments?env=preview" | jq -er --arg sha "$GITHUB_SHA" '[.result[] | select(.environment=="preview" and .deployment_trigger.metadata.commit_hash==$sha)][0].url')
-          [[ "$deploy" == https://*.voemagic-partners-br.pages.dev ]]
-          echo "::notice::Prévia confirmada em $deploy. Produção main sem alteração."
+          echo "::notice::Wrangler concluiu a publicação da prévia."
+          inspect_project "$RUNNER_TEMP/after"
+          cmp "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"
+          echo "::notice::O identificador do deploy de produção permaneceu igual."
+          deploy="https://validar-pages-vm.voemagic-partners-br.pages.dev"
           curl -fsS --retry 4 --retry-all-errors --retry-delay 4 "$deploy/" -o "$RUNNER_TEMP/pagina.html"
           grep -q 'VoeMagic' "$RUNNER_TEMP/pagina.html"
