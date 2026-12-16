@@ -55,6 +55,10 @@ jobs:
           project=voemagic-partners-br
           api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$project"
           if [[ ! "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ ]]; then echo "::error::Formato inválido do Account ID."; exit 1; fi
+          CLOUDFLARE_API_TOKEN="${CLOUDFLARE_API_TOKEN#"${CLOUDFLARE_API_TOKEN%%[![:space:]]*}"}"
+          CLOUDFLARE_API_TOKEN="${CLOUDFLARE_API_TOKEN%"${CLOUDFLARE_API_TOKEN##*[![:space:]]}"}"
+          if [[ ! "$CLOUDFLARE_API_TOKEN" =~ ^[a-zA-Z0-9_-]+$ ]]; then echo "::error::Conteúdo inválido. Copie apenas o valor do token."; exit 1; fi
+          echo "::add-mask::$CLOUDFLARE_API_TOKEN"
           if [[ "$CLOUDFLARE_API_TOKEN" =~ [[:space:]] ]]; then echo "::error::Espaço ou quebra de linha no token"; exit 1; fi
           inspect_project() {
             status=$(curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$api" -o "$RUNNER_TEMP/proj" -w '%{http_code}')
