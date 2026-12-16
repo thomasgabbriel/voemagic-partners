@@ -1,0 +1,925 @@
+"use client";
+import Network from "./Network";
+import FinancialFields, { decimalValue } from "./FinancialFields";
+import { useEffect, useState } from "react";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  Plus,
+  Download,
+  Search,
+  RefreshCw,
+  X,
+  ChevronRight,
+  Plane,
+  Table2,
+  Pencil,
+  Trash2,
+} from "lucide-react";
+type Row = Record<string, any>;
+const canPartnerEdit = (row?: Row) =>
+  row?.editable && ["Pendente", "Validada"].includes(row.status);
+const brl = (n: number) =>
+  n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const date = (v: string) => v?.slice(0, 10).split("-").reverse().join("/");
+const leadLabels = {
+  pending: "Pendentes",
+  quoted: "Cotação realizada",
+  won: "Venda Confirmada",
+  lost: "Venda Perdida",
+};
+function leadState(status: string): keyof typeof leadLabels {
+  switch (status) {
+    case "Em cotação":
+      return "quoted";
+    case "Vendida":
+    case "Aprovada":
+    case "Paga":
+      return "won";
+    case "Recusada":
+      return "lost";
+    default:
+      return "pending";
+  }
+}
+function StatusBadge({ status }: { status: string }) {
+  const state = leadState(status);
+  return <span className={"tag " + state}>{leadLabels[state]}</span>;
+}
+const statuses = {
+  pending: "Pendente",
+  quoted: "Em cotação",
+  won: "Vendida",
+  lost: "Recusada",
+} as const;
+
+const field = (
+  label: string,
+  name: string,
+  type = "text",
+  value?: any,
+  required = true,
+) => (
+  <label>
+    {label}
+    <input
+      required={required}
+      name={name}
+      onInput={
+        name === "customer"
+          ? (e) => e.currentTarget.setCustomValidity("")
+          : undefined
+      }
+      type={type}
+      defaultValue={value}
+      min={type === "number" ? (name === "passengers" ? 1 : 0) : undefined}
+      max={name === "rate" ? 100 : undefined}
+      step={type === "number" && name !== "passengers" ? "0.01" : undefined}
+    />
+  </label>
+);
+export default function Dashboard({
+  db,
+  initial,
+  logout,
+  onBlocked,
+}: {
+  db: SupabaseClient;
+  initial: Row;
+  logout: () => void;
+  onBlocked: () => void;
+}) {
+  const [network, setNetwork] = useState(false);
+  const [sheet, set] = useState<Row>(initial),
+    [edit, open] = useState<Row>(),
+    [stage, choose] = useState(""),
+    [msg, say] = useState(""),
+    [dirty, setDirty] = useState(false),
+    [busy, lock] = useState(false);
+  const canConfirmSale =
+    edit &&
+    (leadState(edit.status) === "won" ||
+      (edit.quote > 0 && edit.quote_cost != null && edit.quote_cost >= 0));
+  const mode =
+    stage === "Aprovada" || stage === "Paga"
+      ? "payment"
+      : stage === "Vendida"
+        ? "sale"
+        : stage === "Em cotação"
+          ? "quote"
+          : "status";
+  const [correcting, correct] = useState(false),
+    [trip, setTrip] = useState("");
+  useEffect(() => {
+    if (!db || busy) return;
+    let active = true;
+    const update = async () => {
+      const { data, error } = await db.rpc("sheet");
+      if (active && (error?.code === "P0002" || error?.code === "PGRST301"))
+        onBlocked();
+      if (active && !error) {
+        set(data);
+        if (!data.me.admin && edit?.id) {
+          const latest = data.rows.find((row: Row) => row.id === edit.id);
+          // Keep the draft and its original revision unless access was revoked.
+          if (!correcting || !canPartnerEdit(latest)) {
+            correct(false);
+            open(latest);
+          }
+        }
+      }
+    };
+    const timer = setInterval(() => {
+      if (!document.hidden) update();
+    }, 12000);
+    window.addEventListener("focus", update);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      window.removeEventListener("focus", update);
+    };
+  }, [db, busy, edit?.id, !!edit, correcting, sheet?.me.admin]);
+  const [q, search] = useState(""),
+    [status, filter] = useState(""),
+    [partner, pick] = useState(""),
+    [month, period] = useState("");
+  async function refresh(client = db) {
+    if (!client) return;
+    const { data, error } = await client.rpc("sheet");
+    if (error) {
+      if (error.code === "P0002") onBlocked();
+      say("Falha ao carregar. Tente atualizar a página.");
+      return;
+    }
+    set(data);
+    return data.rows as Row[];
+  }
+  useEffect(() => {
+    const close = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !busy) open(undefined);
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [busy]);
+  const admin = sheet?.me.admin,
+    partners: Row[] = sheet?.partners || [],
+    all: Row[] = sheet?.rows || [];
+  const owner = (id: string) => partners.find((p) => p.id === id)?.name;
+  const rows = all.filter(
+    (r) =>
+      (!partner || r.partner === partner) &&
+      (!status || status === leadState(r.status)) &&
+      (!month || r.created_at.startsWith(month)) &&
+      [r.customer, r.phone, r.origin, r.destination, owner(r.partner)]
+        .join(" ")
+        .toLowerCase()
+        .includes(q.toLowerCase()),
+  );
+  const sum = (list: Row[], key: string) =>
+    list.reduce((a, r) => a + Math.round(r[key] * 100), 0) / 100;
+  const sales = rows.filter((r) =>
+    ["Vendida", "Aprovada", "Paga"].includes(r.status),
+  );
+  const columns = [
+    "Cadastro",
+    "Cliente",
+    ...(admin ? ["WhatsApp", "Parceiro"] : []),
+    "Origem",
+    "Destino",
+    "Ida",
+    "Volta",
+    "Pax",
+    "Status",
+    ...(admin ? ["Venda", "Custos", "Lucro"] : []),
+    "%",
+    "Valor cotação",
+    "Valor custo",
+    "Comissão estimada",
+    "Comissão",
+    "Pagamento",
+  ];
+  function csv() {
+    const values = rows.map((r) => [
+      date(r.created_at),
+      r.customer,
+      ...(admin ? [r.phone, owner(r.partner)] : []),
+      r.origin,
+      r.destination,
+      date(r.departure),
+      date(r.arrival),
+      r.passengers,
+      leadLabels[leadState(r.status)],
+      ...(admin
+        ? sales.includes(r)
+          ? [r.gross, r.cost, (r.gross - r.cost).toFixed(2)]
+          : ["", "", ""]
+        : []),
+      r.rate,
+      r.quote,
+      r.quote_cost,
+      r.estimated_commission,
+      r.commission,
+      date(r.paid_on),
+    ]);
+    const safe = (v: any) => {
+      let t = String(v ?? "");
+      if (/^[\s]*[=@+\-]/.test(t)) t = "'" + t;
+      return '"' + t.replaceAll('"', '""') + '"';
+    };
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(
+      new Blob(
+        [
+          "\ufeff" +
+            [columns, ...values]
+              .map((line) => line.map(safe).join(";"))
+              .join("\r\n"),
+        ],
+        { type: "text/csv;charset=utf-8" },
+      ),
+    );
+    a.download = "VoeMagic.csv";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  async function deleteLead() {
+    if (!db || !edit?.id || busy) return;
+    const name = edit.full_name || edit.customer;
+    if (
+      !window.confirm(
+        "Excluir a indicação de " +
+          name +
+          "? Ela sairá dos dois painéis e dos totais. O histórico será preservado.",
+      )
+    )
+      return;
+    lock(true);
+    say("");
+    try {
+      const { error } = await db.rpc("delete_lead", {
+        lead_id: edit.id,
+        expected_revision: edit.revision,
+      });
+      if (error) {
+        say(
+          error.code === "P0001"
+            ? error.message
+            : "Não foi possível excluir a indicação.",
+        );
+        return;
+      }
+      open(undefined);
+      correct(false);
+      say("Indicação excluída.");
+      await refresh();
+    } finally {
+      lock(false);
+    }
+  }
+  async function save(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!db || busy) return;
+    const d: Row = Object.fromEntries(new FormData(e.currentTarget));
+    for (const key of ["quote", "quote_cost", "gross", "cost"]) {
+      if (typeof d[key] === "string") d[key] = decimalValue(d[key]);
+    }
+    if (typeof d.customer === "string") {
+      d.customer = d.customer.trim().replace(/\s+/gu, " ");
+      if (
+        d.customer.split(" ").filter((part: string) => /\p{L}/u.test(part))
+          .length < 2
+      ) {
+        const input =
+          e.currentTarget.querySelector<HTMLInputElement>('[name="customer"]');
+        input?.setCustomValidity("Informe o nome e o sobrenome do cliente.");
+        input?.reportValidity();
+        return;
+      }
+    }
+    if (edit?.id)
+      Object.assign(d, {
+        id: edit.id,
+        revision: edit.revision,
+        ...(admin
+          ? correcting
+            ? { mode: "lead" }
+            : { status: stage, mode }
+          : {}),
+      });
+    lock(true);
+    say("");
+    try {
+      const { error } = await db.rpc("save_entry", { d });
+      if (error) {
+        say(
+          error.code === "P0001"
+            ? error.message
+            : error.code === "23505"
+              ? "Telefone já atribuído ou PIX já registrado."
+              : "Confira os campos e tente novamente.",
+        );
+        return;
+      }
+      open(undefined);
+      search("");
+      period("");
+      pick("");
+      filter("");
+      say(edit?.id ? "Alteração salva." : "Indicação cadastrada.");
+      const updated = await refresh();
+      if (
+        admin &&
+        edit?.id &&
+        !correcting &&
+        (stage === "Aprovada" ||
+          (stage === "Vendida" && leadState(edit.status) !== "won"))
+      ) {
+        const saved = updated?.find((row) => row.id === edit.id);
+        if (saved && !saved.paid_on) detail(saved);
+      }
+    } finally {
+      lock(false);
+    }
+  }
+  const detail = (r: Row, correction = false) => {
+    setDirty(false);
+    correct(correction);
+    setTrip(r.trip === "Múltiplos destinos" ? "" : r.trip || "");
+    open(r);
+    const state = leadState(r.status);
+    choose(statuses[state]);
+    say("");
+  };
+  return (
+    <>
+      <header>
+        <div className="brand">
+          VoeMagic <span>Partners</span>
+        </div>
+        <span className="account">{sheet.me.name}</span>
+        <button disabled={busy} onClick={logout}>
+          Sair
+        </button>
+      </header>
+      <main>
+        {sheet && (
+          <nav className="views">
+            <button aria-pressed={!network} onClick={() => setNetwork(false)}>
+              Leads e vendas
+            </button>
+            <button aria-pressed={network} onClick={() => setNetwork(true)}>
+              Rede de influencers
+            </button>
+          </nav>
+        )}
+        {network && db && sheet ? (
+          <Network
+            key={sheet.me.id}
+            db={db}
+            admin={admin}
+            partners={partners}
+            onChange={() => refresh()}
+          />
+        ) : (
+          <>
+            <div className="bar">
+              <div>
+                <h1>{admin ? "Indicações" : "Minhas indicações"}</h1>
+                <p>
+                  {admin
+                    ? "Acompanhe as viagens e as comissões dos parceiros."
+                    : "Acompanhe suas viagens e comissões."}
+                </p>
+              </div>
+              <button
+                className="primary"
+                disabled={!sheet || busy}
+                onClick={() => detail({})}
+              >
+                <Plus />
+                Nova indicação
+              </button>
+            </div>
+            {!edit && msg && <p role="status">{msg}</p>}
+            {sheet && (
+              <>
+                <section>
+                  {[
+                    ["Indicações", rows.length],
+                    ["Vendas", admin ? brl(sum(sales, "gross")) : sales.length],
+                    [
+                      "Comissões em aberto",
+                      brl(
+                        sum(
+                          sales.filter((r) => !r.paid_on),
+                          "commission",
+                        ),
+                      ),
+                    ],
+                    [
+                      "Comissões pagas",
+                      brl(
+                        sum(
+                          rows.filter((r) => r.paid_on),
+                          "paid_amount",
+                        ),
+                      ),
+                    ],
+                  ].map(([label, v]) => (
+                    <article key={label}>
+                      {label}
+                      <strong>{v}</strong>
+                    </article>
+                  ))}
+                </section>
+                <div className="panel">
+                  <div className="filters">
+                    <div className="search">
+                      <Search />
+                      <input
+                        placeholder="Buscar cliente ou destino"
+                        value={q}
+                        onChange={(e) => search(e.target.value)}
+                      />
+                    </div>
+                    {admin && (
+                      <select
+                        aria-label="Parceiro"
+                        value={partner}
+                        onChange={(e) => pick(e.target.value)}
+                      >
+                        <option value="">Todos os parceiros</option>
+                        {partners.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <select
+                      aria-label="Status"
+                      value={status}
+                      onChange={(e) => filter(e.target.value)}
+                    >
+                      <option value="">Todos os status</option>
+                      {Object.entries(leadLabels).map(([key, label]) => (
+                        <option key={key} value={key}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      title="Mês de cadastro"
+                      type="month"
+                      value={month}
+                      onChange={(e) => period(e.target.value)}
+                    />
+                    <button
+                      aria-label="Atualizar"
+                      onClick={() => {
+                        say("");
+                        refresh();
+                      }}
+                    >
+                      <RefreshCw />
+                    </button>
+                    <button onClick={csv}>
+                      <Download />
+                      CSV
+                    </button>
+                  </div>
+                  <div className="scroll">
+                    <table className={admin ? "adminSheet" : "partnerSheet"}>
+                      <thead>
+                        <tr>
+                          {[
+                            "Cliente",
+                            ...(admin ? ["Parceiro"] : []),
+                            "Viagem",
+                            "Status",
+                            ...(admin ? ["Venda", "Custos"] : []),
+                            "Valor cotação",
+                            "Valor custo",
+                            "Comissão",
+                            "Ida",
+                            "Volta",
+                            "Pessoas",
+                            "Cadastro",
+                            "Editar",
+                          ].map((h) => (
+                            <th
+                              className={
+                                h === "Editar" ? "editTitle" : undefined
+                              }
+                              key={h}
+                            >
+                              {h}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rows.map((r) => (
+                          <tr key={r.id} onClick={() => detail(r)}>
+                            <td>
+                              <button>
+                                {r.customer}
+                                <ChevronRight />
+                              </button>
+                            </td>
+                            {admin && <td>{owner(r.partner)}</td>}
+                            <td className="route">
+                              {r.origin} → {r.destination}
+                            </td>
+                            <td>
+                              <StatusBadge status={r.status} />
+                            </td>
+                            {admin && (
+                              <>
+                                <td>
+                                  {sales.includes(r) ? brl(r.gross) : "—"}
+                                </td>
+                                <td>{sales.includes(r) ? brl(r.cost) : "—"}</td>
+                              </>
+                            )}
+                            <td>{r.quote == null ? "—" : brl(r.quote)}</td>
+                            <td>
+                              {r.quote_cost == null ? "—" : brl(r.quote_cost)}
+                            </td>
+                            <td>
+                              <b>
+                                {r.estimated_commission != null
+                                  ? brl(r.estimated_commission)
+                                  : sales.includes(r)
+                                    ? brl(r.commission)
+                                    : "—"}
+                              </b>
+                              {r.estimated_commission != null && (
+                                <small className="estimate">Estimada</small>
+                              )}{" "}
+                              {r.rate != null && <small>{r.rate}%</small>}
+                              {sales.includes(r) && (
+                                <small className="commissionState">
+                                  {r.paid_on
+                                    ? "Paga dia " + date(r.paid_on)
+                                    : r.status === "Aprovada"
+                                      ? "Aprovada"
+                                      : "Em aberto"}
+                                </small>
+                              )}
+                            </td>
+                            <td>{date(r.departure)}</td>
+                            <td>{date(r.arrival) || "—"}</td>
+                            <td>{r.passengers}</td>
+                            <td>{date(r.created_at)}</td>
+                            <td className="editCell">
+                              {(admin || canPartnerEdit(r)) && (
+                                <button
+                                  title={
+                                    admin
+                                      ? "Atualizar status e valores"
+                                      : "Editar indicação"
+                                  }
+                                  aria-label={
+                                    "Editar indicação de " + r.customer
+                                  }
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    detail(r, !admin);
+                                  }}
+                                >
+                                  <Pencil />
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <footer>
+                    <Table2 />
+                    {rows.length} registro(s) ·{" "}
+                    {rows.length
+                      ? "Clique na linha para ver os detalhes."
+                      : "Nenhuma indicação encontrada."}
+                  </footer>
+                </div>
+              </>
+            )}
+          </>
+        )}
+      </main>
+      {edit && (
+        <div
+          className="overlay"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !busy) open(undefined);
+          }}
+        >
+          <form
+            className={admin && edit.id ? "leadEditor" : undefined}
+            onChange={() => setDirty(true)}
+            role="dialog"
+            aria-modal="true"
+            onSubmit={save}
+          >
+            <div className="bar">
+              <h2>
+                {correcting
+                  ? "Editar indicação"
+                  : edit.id
+                    ? edit.customer
+                    : "Nova indicação"}
+              </h2>
+              <button
+                type="button"
+                disabled={busy}
+                aria-label="Fechar"
+                onClick={() => open(undefined)}
+              >
+                <X />
+              </button>
+            </div>
+            {!edit.id || correcting ? (
+              <>
+                <div className="fields">
+                  {admin && !edit.id && (
+                    <label>
+                      Parceiro
+                      <select name="partner" required>
+                        <option value="">Selecione</option>
+                        {partners
+                          .filter((p) => p.active)
+                          .map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                  )}
+                  {field(
+                    "Nome e sobrenome do cliente",
+                    "customer",
+                    "text",
+                    edit.full_name ?? edit.customer,
+                  )}
+                  {field(
+                    "WhatsApp com DDD ou +DDI",
+                    "phone",
+                    "tel",
+                    edit.phone,
+                  )}
+                  {field(
+                    "E-mail (opcional)",
+                    "email",
+                    "email",
+                    edit.email || "",
+                    false,
+                  )}
+                  {field("Origem", "origin", "text", edit.origin)}
+                  {field("Destino", "destination", "text", edit.destination)}
+                  <label>
+                    Tipo de viagem
+                    <select
+                      name="trip"
+                      required
+                      value={trip}
+                      onChange={(e) => setTrip(e.target.value)}
+                    >
+                      <option value="">Selecione</option>
+                      {["Ida e volta", "Somente ida", "Ainda não definido"].map(
+                        (t) => (
+                          <option key={t}>{t}</option>
+                        ),
+                      )}
+                    </select>
+                  </label>
+                  {field("Ida", "departure", "date", edit.departure)}
+                  <label>
+                    Volta (opcional)
+                    <input
+                      key={trip === "Somente ida" ? "off" : "on"}
+                      type="date"
+                      name="arrival"
+                      disabled={trip === "Somente ida"}
+                      defaultValue={
+                        trip === "Somente ida" ? "" : edit.arrival || ""
+                      }
+                    />
+                  </label>
+                  {field(
+                    "Passageiros",
+                    "passengers",
+                    "number",
+                    edit.passengers || 1,
+                  )}
+                  {field(
+                    "Observações (opcional)",
+                    "notes",
+                    "text",
+                    edit.notes || "",
+                    false,
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="summary">
+                  <b>
+                    <Plane /> {edit.origin} → {edit.destination}
+                  </b>
+                  <p>
+                    {date(edit.departure)}
+                    {edit.arrival ? " a " + date(edit.arrival) : ""} ·{" "}
+                    {edit.passengers} pessoa(s) · {edit.trip}
+                  </p>
+                  <p>
+                    {owner(edit.partner)} · <StatusBadge status={edit.status} />{" "}
+                    {edit.rate != null && <>· {edit.rate}% </>}·{" "}
+                    {edit.estimated_commission != null
+                      ? "Estimada " + brl(edit.estimated_commission)
+                      : leadState(edit.status) === "won"
+                        ? brl(edit.commission)
+                        : "—"}
+                  </p>
+                  {admin && (
+                    <>
+                      <a href={"https://wa.me/" + edit.phone.slice(1)}>
+                        {edit.phone}
+                      </a>{" "}
+                      {edit.email}
+                      <button
+                        type="button"
+                        className="editLead"
+                        onClick={() => {
+                          correct(true);
+                          say("");
+                        }}
+                      >
+                        <Pencil />
+                        Editar dados do lead
+                      </button>
+                      <p>{edit.notes}</p>
+                    </>
+                  )}
+                  <p>
+                    Valor cotação {edit.quote == null ? "—" : brl(edit.quote)} ·
+                    Valor custo{" "}
+                    {edit.quote_cost == null ? "—" : brl(edit.quote_cost)}
+                  </p>
+                  {edit.paid_on && (
+                    <p>
+                      Comissão paga · PIX de {brl(edit.paid_amount)} em{" "}
+                      {date(edit.paid_on)} {edit.reference}
+                    </p>
+                  )}
+                </div>
+                {admin && mode === "payment" && (
+                  <div>
+                    <button type="button" onClick={() => detail(edit)}>
+                      Voltar à edição
+                    </button>
+                    {stage === "Paga" ? (
+                      <>
+                        <p>
+                          Registre o PIX de {brl(edit.commission)} para{" "}
+                          {owner(edit.partner)} somente após a transferência.
+                        </p>
+                        <div className="fields">
+                          {field("Data do PIX", "paid_on", "date")}
+                          {field(
+                            "Referência do PIX (opcional)",
+                            "reference",
+                            "text",
+                            "",
+                            false,
+                          )}
+                        </div>
+                      </>
+                    ) : (
+                      <p>
+                        Aprovar comissão de {brl(edit.commission)} para{" "}
+                        {owner(edit.partner)}?
+                      </p>
+                    )}
+                  </div>
+                )}
+                {admin && mode !== "payment" && (
+                  <>
+                    {["Vendida", "Aprovada"].includes(edit.status) &&
+                      !edit.paid_on && (
+                        <div className="commissionBar">
+                          <span>
+                            Comissão{" "}
+                            {edit.status === "Vendida"
+                              ? "em aberto"
+                              : "aprovada"}{" "}
+                            · <b>{brl(edit.commission)}</b>
+                            {dirty && (
+                              <small>Salve as alterações para continuar.</small>
+                            )}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={busy || dirty}
+                            onClick={() => {
+                              choose(
+                                edit.status === "Vendida" ? "Aprovada" : "Paga",
+                              );
+                              say("");
+                            }}
+                          >
+                            {edit.status === "Vendida"
+                              ? "Aprovar comissão"
+                              : "Registrar pagamento"}
+                          </button>
+                        </div>
+                      )}
+                    <label>
+                      Atualizar status
+                      <select
+                        value={stage}
+                        onChange={(e) => choose(e.target.value)}
+                      >
+                        {Object.entries(statuses).map(([key, value]) => (
+                          <option
+                            key={key}
+                            value={value}
+                            disabled={key === "won" && !canConfirmSale}
+                          >
+                            {leadLabels[key as keyof typeof leadLabels]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {!canConfirmSale && (
+                      <p className="hint">
+                        Para confirmar a venda, selecione “Cotação realizada” e
+                        salve o valor e o custo.
+                      </p>
+                    )}
+                    {!edit.contact_at &&
+                      (stage === "Em cotação" || stage === "Vendida") && (
+                        <label className="check">
+                          <input type="checkbox" name="confirmed" required />
+                          Confirmo que o cliente entrou em contato com a
+                          VoeMagic.
+                        </label>
+                      )}
+                    {(mode === "quote" || mode === "sale") && (
+                      <FinancialFields
+                        key={mode}
+                        lead={edit}
+                        quote={mode === "quote"}
+                      />
+                    )}
+                    {edit.paid_on && (
+                      <p className="hint">
+                        O pagamento de {brl(edit.paid_amount)} permanece
+                        registrado. Diferenças precisam de conferência.
+                      </p>
+                    )}
+                  </>
+                )}
+              </>
+            )}
+            {msg && <p role="alert">{msg}</p>}
+            <div className="editorFooter">
+              {(!edit.id || correcting || admin) && (
+                <button className="primary" disabled={busy}>
+                  {mode === "payment" && edit.id && !correcting
+                    ? stage === "Paga"
+                      ? "Confirmar pagamento"
+                      : "Confirmar aprovação"
+                    : edit.id
+                      ? "Salvar alteração"
+                      : "Cadastrar indicação"}
+                </button>
+              )}
+              {edit.id &&
+                mode !== "payment" &&
+                (admin ||
+                  (correcting &&
+                    canPartnerEdit(edit) &&
+                    all.some(
+                      (row) =>
+                        row.id === edit.id && row.revision === edit.revision,
+                    ))) && (
+                  <button
+                    type="button"
+                    className="deleteLead"
+                    disabled={busy}
+                    onClick={deleteLead}
+                  >
+                    <Trash2 />
+                    Excluir lead
+                  </button>
+                )}
+            </div>
+          </form>
+        </div>
+      )}
+    </>
+  );
+}
