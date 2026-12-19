@@ -20,7 +20,7 @@
   max-width: 100%;
 }
 .crm textarea,
-.leadEditor textarea {
+.saleNote textarea {
   font: inherit;
   display: block;
   width: 100%;
@@ -121,4 +121,13 @@
     flex-basis: 100%;
     width: 100%;
   }
+}
+
+.saleNote small {
+  display: block;
+  color: var(--mute);
+  margin: 6px 0;
+}
+.saleNote textarea[readonly] {
+  background: #f7faf9;
 }

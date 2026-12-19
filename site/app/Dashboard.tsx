@@ -2,7 +2,7 @@
 import CRM from "./CRM";
 import Network from "./Network";
 import FinancialFields, { decimalValue } from "./FinancialFields";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   Plus,
@@ -78,6 +78,28 @@ const field = (
     />
   </label>
 );
+// Limita também a espera pela sessão antes de o cliente iniciar o fetch.
+async function withDeadline<T>(
+  request: (signal: AbortSignal) => PromiseLike<T>,
+) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  try {
+    return await Promise.race([
+      new Promise<never>((_, reject) =>
+        controller.signal.addEventListener(
+          "abort",
+          () => reject(new Error("Tempo esgotado")),
+          { once: true },
+        ),
+      ),
+      request(controller.signal),
+    ]);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 export default function Dashboard({
   db,
   initial,
@@ -90,6 +112,7 @@ export default function Dashboard({
   onBlocked: () => void;
 }) {
   const [view, setView] = useState<"leads" | "network" | "crm">("leads");
+  const noteDraft = useRef<string | undefined>(undefined);
   const [memo, setMemo] = useState<string>(),
     [noteError, setNoteError] = useState(false),
     [retryNote, retry] = useState(0);
@@ -148,7 +171,9 @@ export default function Dashboard({
     [month, period] = useState("");
   async function refresh(client = db) {
     if (!client) return;
-    const { data, error } = await client.rpc("sheet");
+    const { data, error } = await withDeadline((signal) =>
+      client.rpc("sheet").abortSignal(signal),
+    ).catch(() => ({ data: null, error: { code: "timeout" } }));
     if (error) {
       if (error.code === "P0002") onBlocked();
       say("Falha ao carregar. Tente atualizar a página.");
@@ -168,19 +193,35 @@ export default function Dashboard({
     partners: Row[] = sheet?.partners || [],
     all: Row[] = sheet?.rows || [];
   const saleEditor = admin && edit?.id && !correcting && mode === "sale";
+  const partnerNote = !admin && edit?.id && leadState(edit.status) === "won";
+  const showNote = Boolean(saleEditor || partnerNote);
   useEffect(() => {
-    if (!saleEditor || memo !== undefined || !edit?.id) return;
+    if (!showNote || !edit?.id || (admin && memo !== undefined)) return;
     let active = true;
     setNoteError(false);
-    db.rpc("financial_note", { lead_id: edit.id }).then(({ data, error }) => {
-      if (!active) return;
-      if (error) setNoteError(true);
-      else setMemo(data ?? "");
-    });
+    withDeadline((signal) =>
+      db.rpc("financial_note", { lead_id: edit.id }).abortSignal(signal),
+    )
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) setNoteError(true);
+        else setMemo(data ?? "");
+      })
+      .catch(() => {
+        if (active) setNoteError(true);
+      });
     return () => {
       active = false;
     };
-  }, [saleEditor, memo, edit?.id, edit?.revision, retryNote, db]);
+  }, [
+    showNote,
+    admin,
+    edit?.id,
+    edit?.revision,
+    retryNote,
+    db,
+    admin ? memo : undefined,
+  ]);
   const owner = (id: string) => partners.find((p) => p.id === id)?.name;
   const rows = all.filter(
     (r) =>
@@ -327,10 +368,17 @@ export default function Dashboard({
     say("");
     try {
       if (saleEditor && memo === undefined) return;
-      const { error } = await db.rpc(
-        saleEditor ? "save_sale_with_note" : "save_entry",
-        { d },
-      );
+      const { error } = await withDeadline((signal) =>
+        db
+          .rpc(saleEditor ? "save_sale_with_note" : "save_entry", { d })
+          .abortSignal(signal),
+      ).catch(() => ({ error: { code: "", message: "" } }));
+      if (error && !error.code) {
+        say(
+          "Sem confirmação do servidor. Seu texto continua aqui. Confira a venda antes de tentar novamente.",
+        );
+        return;
+      }
       if (error) {
         say(
           error.code === "P0001"
@@ -364,6 +412,7 @@ export default function Dashboard({
   }
   const detail = (r: Row, correction = false) => {
     if (edit?.id !== r.id || edit?.revision !== r.revision || !edit) {
+      noteDraft.current = undefined;
       setMemo(undefined);
       setNoteError(false);
     }
@@ -916,42 +965,6 @@ export default function Dashboard({
                         quote={mode === "quote"}
                       />
                     )}
-                    {saleEditor && (
-                      <>
-                        <label>
-                          Observações financeiras
-                          <textarea
-                            name="financial_note"
-                            rows={3}
-                            maxLength={12000}
-                            value={memo ?? ""}
-                            disabled={memo === undefined}
-                            onChange={(e) => setMemo(e.target.value)}
-                            placeholder={
-                              memo === undefined
-                                ? "Carregando…"
-                                : "Passagens, bagagens, taxas, descontos e outras despesas"
-                            }
-                          />
-                        </label>
-                        {noteError ? (
-                          <p role="alert">
-                            Falha ao carregar as observações.
-                            <button
-                              type="button"
-                              onClick={() => retry((n) => n + 1)}
-                            >
-                              Tentar novamente
-                            </button>
-                          </p>
-                        ) : (
-                          <small>
-                            Visíveis apenas para administradores. Não alteram os
-                            cálculos.
-                          </small>
-                        )}
-                      </>
-                    )}
                     {edit.paid_on && (
                       <p className="hint">
                         O pagamento de {brl(edit.paid_amount)} permanece
@@ -962,6 +975,53 @@ export default function Dashboard({
                 )}
               </>
             )}
+            {showNote && (
+              <div className="saleNote">
+                <label>
+                  Observações financeiras
+                  {memo === undefined ? (
+                    <small role="status">
+                      {noteError
+                        ? "Falha ao carregar as observações."
+                        : "Carregando…"}
+                    </small>
+                  ) : (
+                    <textarea
+                      key={edit.id}
+                      name="financial_note"
+                      rows={4}
+                      maxLength={12000}
+                      readOnly={!admin || busy}
+                      {...(admin
+                        ? {
+                            defaultValue: noteDraft.current ?? memo,
+                            onChange: (
+                              e: React.ChangeEvent<HTMLTextAreaElement>,
+                            ) => {
+                              noteDraft.current = e.target.value;
+                            },
+                            placeholder:
+                              "Passagens, bagagens, taxas, descontos e outras despesas",
+                          }
+                        : {
+                            value: memo,
+                            placeholder: "Nenhuma observação registrada.",
+                          })}
+                    />
+                  )}
+                </label>
+                {noteError && (
+                  <button type="button" onClick={() => retry((n) => n + 1)}>
+                    Tentar novamente
+                  </button>
+                )}
+                <small>
+                  {admin
+                    ? "O influencer desta venda também poderá ler estas observações. O texto não altera os cálculos."
+                    : "Somente o administrador pode editar estas observações."}
+                </small>
+              </div>
+            )}
             {msg && <p role="alert">{msg}</p>}
             <div className="editorFooter">
               {(!edit.id || correcting || admin) && (
@@ -969,13 +1029,15 @@ export default function Dashboard({
                   className="primary"
                   disabled={busy || (saleEditor && memo === undefined)}
                 >
-                  {mode === "payment" && edit.id && !correcting
-                    ? stage === "Paga"
-                      ? "Confirmar pagamento"
-                      : "Confirmar aprovação"
-                    : edit.id
-                      ? "Salvar alteração"
-                      : "Cadastrar indicação"}
+                  {busy
+                    ? "Aguarde…"
+                    : mode === "payment" && edit.id && !correcting
+                      ? stage === "Paga"
+                        ? "Confirmar pagamento"
+                        : "Confirmar aprovação"
+                      : edit.id
+                        ? "Salvar alteração"
+                        : "Cadastrar indicação"}
                 </button>
               )}
               {edit.id &&
