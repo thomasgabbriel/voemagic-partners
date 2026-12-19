@@ -195,7 +195,10 @@ export default function CRM({
   useEffect(() => {
     if (draft && !dialog.current?.open) dialog.current?.showModal();
   }, [draft]);
+  const [rows, setRows] = useState([0]);
+  const nextRow = useRef(1);
   function edit(t?: Task) {
+    setRows([0]);
     say("");
     fail("");
     setDraft(
@@ -212,7 +215,7 @@ export default function CRM({
   async function change(
     action: string,
     t: Partial<Task>,
-    fields?: Record<string, FormDataEntryValue>,
+    fields?: Record<string, unknown>,
   ) {
     if (busy) return;
     if (
@@ -250,18 +253,25 @@ export default function CRM({
     setDetail("");
     refresh((v) => v + 1);
     const destination = columns.find((c) => c.id === action);
-    if (board && (destination || action === "create")) reveal.current = id;
+    if (board && (destination || action === "create" || action === "batch"))
+      reveal.current = id;
     if (destination) {
       select("");
       say(t.customer + " · " + destination.label);
       return;
     }
-    if (action === "create") {
+    if (action === "create" || action === "batch") {
       search("");
       select("");
       choose("");
     }
-    say(action === "delete" ? "Tarefa excluída." : "Tarefa salva.");
+    say(
+      action === "batch"
+        ? rows.length + " tarefas salvas."
+        : action === "delete"
+          ? "Tarefa excluída."
+          : "Tarefa salva.",
+    );
   }
   const tasks = data?.tasks || [];
   const shown = tasks.filter(
@@ -589,11 +599,26 @@ export default function CRM({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              change(
-                draft.id ? "edit" : "create",
-                draft,
-                Object.fromEntries(new FormData(e.currentTarget)),
-              );
+              const form = new FormData(e.currentTarget);
+              if (rows.length === 1) {
+                change(
+                  draft.id ? "edit" : "create",
+                  draft,
+                  Object.fromEntries(form),
+                );
+                return;
+              }
+              const items = rows.map((_, i) => ({
+                kind: form.getAll("kind")[i],
+                local_time: form.getAll("local_time")[i],
+                notes: form.getAll("notes")[i],
+              }));
+              change("batch", draft, {
+                lead: form.get("lead"),
+                customer: form.get("customer"),
+                phone: form.get("phone"),
+                items,
+              });
             }}
           >
             <div className="bar">
@@ -663,34 +688,74 @@ export default function CRM({
                 />
               </label>
             </div>
-            <label>
-              Tipo de tarefa
-              <select name="kind" defaultValue={draft.kind}>
-                {Object.entries(kinds).map(([v, k]) => (
-                  <option key={v} value={v}>
-                    {k.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Data e horário do lembrete (Brasília)
-              <input
-                name="local_time"
-                required
-                type="datetime-local"
-                defaultValue={draft.reminder ? local(draft.reminder) : ""}
-              />
-            </label>
-            <label>
-              Observações
-              <textarea
-                maxLength={4000}
-                name="notes"
-                rows={3}
-                defaultValue={draft.notes}
-              />
-            </label>
+            {rows.map((key, i) => (
+              <fieldset className="taskBlock" key={key}>
+                {rows.length > 1 && <legend>Tarefa {i + 1}</legend>}
+                {rows.length > 1 && (
+                  <button
+                    type="button"
+                    className="removeTask"
+                    disabled={busy}
+                    onClick={() => setRows(rows.filter((r) => r !== key))}
+                  >
+                    Remover tarefa {i + 1}
+                  </button>
+                )}
+                <label>
+                  Tipo de tarefa
+                  <select
+                    name="kind"
+                    defaultValue={key === 0 ? draft.kind : "followup"}
+                  >
+                    {Object.entries(kinds).map(([v, k]) => (
+                      <option key={v} value={v}>
+                        {k.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Data e horário do lembrete (Brasília)
+                  <input
+                    name="local_time"
+                    required
+                    type="datetime-local"
+                    defaultValue={draft.reminder ? local(draft.reminder) : ""}
+                  />
+                </label>
+                <label>
+                  Observações
+                  <textarea
+                    maxLength={4000}
+                    name="notes"
+                    rows={3}
+                    defaultValue={draft.notes}
+                  />
+                </label>
+              </fieldset>
+            ))}
+            {!draft.id && (
+              <button
+                className="addTask"
+                type="button"
+                disabled={busy}
+                onClick={(e) => {
+                  const form = e.currentTarget.form!;
+                  const key = nextRow.current++;
+                  setRows([...rows, key]);
+                  requestAnimationFrame(() =>
+                    form
+                      .querySelectorAll<HTMLSelectElement>(
+                        'select[name="kind"]',
+                      )
+                      [rows.length]?.focus(),
+                  );
+                }}
+              >
+                <Plus />
+                Adicionar outra tarefa
+              </button>
+            )}
             <p className="hint">
               {draft.done
                 ? "Tarefa concluída. O evento permanece removido."
@@ -698,7 +763,11 @@ export default function CRM({
             </p>
             {error && <p role="alert">{error}</p>}
             <button disabled={busy} className="primary">
-              {busy ? "Salvando…" : "Salvar tarefa"}
+              {busy
+                ? "Salvando…"
+                : rows.length > 1
+                  ? "Salvar " + rows.length + " tarefas"
+                  : "Salvar tarefa"}
             </button>
           </form>
         )}

@@ -327,3 +327,26 @@
     font-weight: 600;
   }
 }
+.crm .taskBlock {
+  margin: 16px 0 0;
+  padding: 0 12px 12px;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #f7faf9;
+}
+.taskBlock legend {
+  font-weight: 600;
+  padding: 0 6px;
+}
+.crm .removeTask {
+  margin-left: auto;
+  font-size: 12px;
+  padding: 4px 8px;
+  color: #a41e29;
+}
+.crm .addTask {
+  margin: 12px 0;
+  width: 100%;
+  border: 1px dashed #85a9a4;
+}
