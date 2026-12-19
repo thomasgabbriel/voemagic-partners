@@ -32,6 +32,7 @@ type Task = {
   phone: string;
   kind: keyof typeof kinds;
   reminder: string;
+  before_minutes?: number | null;
   notes: string;
   progress: boolean;
   done: boolean;
@@ -74,6 +75,74 @@ const normalize = (s: string) =>
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "");
 
+const offsets = [0, 30, 60, 120, 180, 360, 720, 1440, 2880, 4320, 10080];
+function offsetLabel(minutes: number) {
+  return minutes === 0
+    ? "No horário do voo"
+    : minutes === 30
+      ? "30 min antes do voo"
+      : minutes / 60 + " h antes do voo";
+}
+function Flight({ lead }: { lead?: Lead }) {
+  if (!lead?.flight_time) return null;
+  return (
+    <div className="flightLabel">
+      <Plane /> Voo de ida · {lead.departure.split("-").reverse().join("/")} às{" "}
+      {lead.flight_time.slice(0, 5)} (Brasília)
+    </div>
+  );
+}
+function Reminder({ lead, draft }: { lead?: Lead; draft: Partial<Task> }) {
+  const [offset, setOffset] = useState(String(draft.before_minutes ?? ""));
+  const active = lead?.flight_time ? offset : "";
+  const [fixed, setFixed] = useState(
+    draft.reminder ? local(draft.reminder) : "",
+  );
+  const time =
+    active !== ""
+      ? local(
+          Date.parse(
+            lead!.departure + "T" + lead!.flight_time.slice(0, 5) + ":00-03:00",
+          ) -
+            Number(active) * 60000,
+        )
+      : fixed;
+  return (
+    <>
+      {lead?.flight_time ? (
+        <label>
+          Quando avisar
+          <select
+            name="before_minutes"
+            value={active}
+            onChange={(e) => setOffset(e.target.value)}
+          >
+            <option value="">Data e hora fixas</option>
+            {offsets.map((n) => (
+              <option key={n} value={n}>
+                {offsetLabel(n)}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : (
+        <input type="hidden" name="before_minutes" value="" />
+      )}
+      <label>
+        Data e horário do lembrete (Brasília)
+        <input
+          name="local_time"
+          required
+          type="datetime-local"
+          value={time}
+          readOnly={active !== ""}
+          onChange={(e) => setFixed(e.target.value)}
+        />
+      </label>
+      {active !== "" && <small>O aviso acompanha as mudanças do voo.</small>}
+    </>
+  );
+}
 export default function CRM({
   db,
   leads,
@@ -299,6 +368,7 @@ export default function CRM({
           : "Tarefa salva.",
     );
   }
+  const selectedLead = leads.find((l) => l.id === draft?.lead);
   const tasks = data?.tasks || [];
   const shown = tasks.filter(
     (t) =>
@@ -360,6 +430,7 @@ export default function CRM({
             </span>
           )}
         </div>
+        <Flight lead={lead} />
         <progress
           aria-label="Tarefas concluídas"
           max={group.length}
@@ -452,6 +523,10 @@ export default function CRM({
                     ? "Lead indisponível"
                     : "Sem vínculo"}
               </small>
+            )}
+            {!grouped && <Flight lead={lead} />}
+            {t.before_minutes != null && !t.done && (
+              <small>{offsetLabel(t.before_minutes)}</small>
             )}
             {t.notes && (
               <button
@@ -735,6 +810,7 @@ export default function CRM({
               const items = rows.map((_, i) => ({
                 kind: form.getAll("kind")[i],
                 local_time: form.getAll("local_time")[i],
+                before_minutes: form.getAll("before_minutes")[i],
                 notes: form.getAll("notes")[i],
               }));
               change("batch", draft, {
@@ -783,6 +859,7 @@ export default function CRM({
                 ))}
               </select>
             </label>
+            <Flight lead={selectedLead} />
             <div className="fields">
               <label>
                 Nome do cliente
@@ -838,15 +915,7 @@ export default function CRM({
                     ))}
                   </select>
                 </label>
-                <label>
-                  Data e horário do lembrete (Brasília)
-                  <input
-                    name="local_time"
-                    required
-                    type="datetime-local"
-                    defaultValue={draft.reminder ? local(draft.reminder) : ""}
-                  />
-                </label>
+                <Reminder lead={selectedLead} draft={draft} />
                 <label>
                   Observações
                   <textarea

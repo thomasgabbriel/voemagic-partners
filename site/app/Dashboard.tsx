@@ -965,6 +965,21 @@ export default function Dashboard({
                         quote={mode === "quote"}
                       />
                     )}
+                    {saleEditor && (
+                      <label>
+                        Horário do voo de ida (Brasília) ·{" "}
+                        {date(edit.departure)}
+                        <input
+                          type="time"
+                          name="flight_time"
+                          defaultValue={edit.flight_time?.slice(0, 5) || ""}
+                        />
+                        <small>
+                          Opcional. Ao mudar o voo, os avisos vinculados no CRM
+                          acompanham o novo horário.
+                        </small>
+                      </label>
+                    )}
                     {edit.paid_on && (
                       <p className="hint">
                         O pagamento de {brl(edit.paid_amount)} permanece

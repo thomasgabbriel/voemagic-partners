@@ -415,3 +415,18 @@
   min-width: 118px;
   padding: 5px 2px;
 }
+.flightLabel {
+  background: #f4ebdd;
+  color: var(--ink);
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 8px 10px;
+  margin-top: 8px;
+}
+.groupCard > .flightLabel {
+  margin: 10px 12px;
+}
+.taskBlock input[readonly] {
+  background: #e8efed;
+}
