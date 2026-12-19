@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  Columns3,
+  List,
+  GripVertical,
   Check,
   Pencil,
   Plus,
@@ -29,11 +32,21 @@ type Task = {
   kind: keyof typeof kinds;
   reminder: string;
   notes: string;
+  progress: boolean;
   done: boolean;
   sync: "ok" | "pending" | "error";
 };
 type Result = { tasks: Task[]; online: boolean; queue: number };
 type Lead = Record<string, any>;
+const columns = [
+  { id: "todo", label: "A fazer" },
+  { id: "doing", label: "Em andamento" },
+  { id: "complete", label: "Concluídas" },
+] as const;
+type Stage = (typeof columns)[number]["id"];
+const stageOf = (t: Task): Stage =>
+  t.done ? "complete" : t.progress ? "doing" : "todo";
+type Drag = { task: Task; x: number; y: number; over?: Stage };
 const formatter = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "America/Sao_Paulo",
   year: "numeric",
@@ -73,6 +86,78 @@ export default function CRM({
     [reload, refresh] = useState(0),
     [draft, setDraft] = useState<Partial<Task>>(),
     [detail, setDetail] = useState("");
+  const [board, setBoard] = useState(true);
+  const [drag, setDrag] = useState<Drag>();
+  const start = useRef<{
+    task: Task;
+    pointer: number;
+    x: number;
+    y: number;
+    moving: boolean;
+  } | null>(null);
+  function target(x: number, y: number) {
+    return document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-stage]")
+      ?.dataset.stage as Stage | undefined;
+  }
+  function cancel() {
+    start.current = null;
+    setDrag(undefined);
+  }
+  useEffect(() => {
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") cancel();
+    };
+    window.addEventListener("keydown", escape);
+    window.addEventListener("blur", cancel);
+    return () => {
+      window.removeEventListener("keydown", escape);
+      window.removeEventListener("blur", cancel);
+    };
+  }, []);
+  function move(t: Task, stage?: Stage) {
+    if (stage && stage !== stageOf(t)) void change(stage, t);
+  }
+  function grab(e: React.PointerEvent<HTMLDivElement>, task: Task) {
+    const node = e.target as HTMLElement;
+    if (
+      !board ||
+      busy ||
+      e.button !== 0 ||
+      !e.isPrimary ||
+      node.closest("button, a, select, .crmNotes")
+    )
+      return;
+    if (e.pointerType !== "mouse" && !node.closest(".grip")) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    start.current = {
+      task,
+      pointer: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      moving: false,
+    };
+  }
+  function slide(e: React.PointerEvent) {
+    const s = start.current;
+    if (!s || s.pointer !== e.pointerId) return;
+    const { clientX: x, clientY: y } = e;
+    if (!s.moving && Math.hypot(s.x - x, s.y - y) < 5) return;
+    s.moving = true;
+    setDrag({ task: s.task, x, y, over: target(x, y) });
+  }
+  function drop(e: React.PointerEvent) {
+    const s = start.current;
+    if (!s || s.pointer !== e.pointerId) return;
+    if (s.moving) move(s.task, target(e.clientX, e.clientY));
+    cancel();
+  }
+  const reveal = useRef<string | null>(null);
+  useEffect(() => {
+    if (!board || !data || !reveal.current) return;
+    const card = document.getElementById("crm-" + reveal.current);
+    if (card) card.scrollIntoView({ block: "nearest", inline: "center" });
+    reveal.current = null;
+  }, [data, board]);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     let active = true,
@@ -142,9 +227,15 @@ export default function CRM({
     lock(true);
     fail("");
     say("");
-    const { error } = await db.rpc("crm_change", {
-      d: { action, id: t.id, revision: t.revision, ...fields },
-    });
+    const { data: id, error } = await db
+      .rpc("crm_change", {
+        d: { action, id: t.id, revision: t.revision, ...fields },
+      })
+      .abortSignal(AbortSignal.timeout(15000))
+      .then(
+        (result) => result,
+        () => ({ data: null, error: { code: "", message: "" } }),
+      );
     lock(false);
     if (error) {
       fail(
@@ -158,18 +249,19 @@ export default function CRM({
     close();
     setDetail("");
     refresh((v) => v + 1);
+    const destination = columns.find((c) => c.id === action);
+    if (board && (destination || action === "create")) reveal.current = id;
+    if (destination) {
+      select("");
+      say(t.customer + " · " + destination.label);
+      return;
+    }
     if (action === "create") {
       search("");
       select("");
       choose("");
     }
-    say(
-      action === "complete"
-        ? "Tarefa concluída."
-        : action === "delete"
-          ? "Tarefa excluída."
-          : "Tarefa salva.",
-    );
+    say(action === "delete" ? "Tarefa excluída." : "Tarefa salva.");
   }
   const tasks = data?.tasks || [];
   const shown = tasks.filter(
@@ -181,6 +273,132 @@ export default function CRM({
       ),
   );
   const today = local(now).slice(0, 10);
+  function renderRow(t: Task) {
+    const [day, hour] = local(t.reminder).split("T"),
+      state = statusOf(t, now),
+      Icon = kinds[t.kind].icon;
+    const lead = leads.find((l) => l.id === t.lead);
+    return (
+      <div
+        key={t.id}
+        id={"crm-" + t.id}
+        className={"crmRow" + (drag?.task.id === t.id ? " moving" : "")}
+        onPointerDown={(e) => grab(e, t)}
+        onPointerMove={slide}
+        onPointerUp={drop}
+        onLostPointerCapture={cancel}
+        onPointerCancel={cancel}
+      >
+        {board && (
+          <div className="cardTop">
+            <span className="grip" title="Arrastar cartão">
+              <GripVertical />
+            </span>
+            <span className={"tag " + colors[state]}>{state}</span>
+            <span className="when">
+              {day === today ? "Hoje" : day.split("-").reverse().join("/")} ·{" "}
+              {hour}
+            </span>
+          </div>
+        )}
+        <div className="crmGrid">
+          {!board && (
+            <div className="crmTime">
+              <b>
+                {day === today ? "Hoje" : day.split("-").reverse().join("/")}
+              </b>
+              <small>{hour}</small>
+            </div>
+          )}
+          <div>
+            <b>{t.customer}</b>
+            <a
+              href={"https://wa.me/" + t.phone.slice(1)}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {t.phone}
+            </a>
+          </div>
+          <div className="crmKind">
+            <Icon /> {kinds[t.kind].name}
+            <small>
+              {lead
+                ? lead.origin + " → " + lead.destination
+                : t.lead
+                  ? "Lead indisponível"
+                  : "Sem vínculo"}
+            </small>
+            {t.notes && (
+              <button
+                className="crmExpand"
+                aria-expanded={detail === t.id}
+                onClick={() => setDetail(detail === t.id ? "" : t.id)}
+              >
+                {detail === t.id ? "Ocultar observações" : "Ver observações"}
+              </button>
+            )}
+          </div>
+          <div className="sync">
+            {!board && <span className={"tag " + colors[state]}>{state}</span>}
+            <small>
+              {t.sync === "ok"
+                ? t.done
+                  ? "Evento removido"
+                  : "Sincronizada"
+                : t.sync === "error"
+                  ? "Falha na agenda · nova tentativa automática"
+                  : "Agenda pendente"}
+            </small>
+          </div>
+          <div className="crmActions">
+            {board && (
+              <select
+                aria-label={"Mover tarefa de " + t.customer}
+                disabled={busy}
+                value={stageOf(t)}
+                onChange={(e) => move(t, e.target.value as Stage)}
+              >
+                {columns.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            )}
+            {!t.done && (
+              <button
+                disabled={busy}
+                aria-label={"Concluir tarefa de " + t.customer}
+                title="Concluir tarefa"
+                onClick={() => change("complete", t)}
+              >
+                <Check />
+              </button>
+            )}
+            <button
+              disabled={busy}
+              aria-label={"Editar tarefa de " + t.customer}
+              title="Editar tarefa"
+              onClick={() => edit(t)}
+            >
+              <Pencil />
+            </button>
+            <button
+              disabled={busy}
+              aria-label={"Excluir tarefa de " + t.customer}
+              title="Excluir tarefa"
+              onClick={() => change("delete", t)}
+            >
+              <Trash2 />
+            </button>
+          </div>
+        </div>
+        {detail === t.id && <p className="crmNotes">{t.notes}</p>}
+      </div>
+    );
+  }
+
   return (
     <div className="crm">
       <div className="bar">
@@ -259,13 +477,30 @@ export default function CRM({
             <RefreshCw />
           </button>
         </div>
-        <div className="crmGrid crmHead">
-          <span>Lembrete</span>
-          <span>Cliente</span>
-          <span>Tarefa</span>
-          <span>Status</span>
-          <span>Ações</span>
+        <div className="boardTools">
+          <div>
+            <button aria-pressed={board} onClick={() => setBoard(true)}>
+              <Columns3 />
+              Quadro
+            </button>
+            <button aria-pressed={!board} onClick={() => setBoard(false)}>
+              <List />
+              Lista
+            </button>
+          </div>
+          {board && (
+            <small>Arraste pela alça ou escolha a etapa no cartão.</small>
+          )}
         </div>
+        {!board && (
+          <div className="crmGrid crmHead">
+            <span>Lembrete</span>
+            <span>Cliente</span>
+            <span>Tarefa</span>
+            <span>Status</span>
+            <span>Ações</span>
+          </div>
+        )}
         {!shown.length && (
           <p className="crmEmpty">
             {!data
@@ -277,98 +512,59 @@ export default function CRM({
                 : "Nenhuma tarefa cadastrada. Use Nova tarefa para começar."}
           </p>
         )}
-        {shown.map((t) => {
-          const [day, hour] = local(t.reminder).split("T"),
-            state = statusOf(t, now),
-            Icon = kinds[t.kind].icon;
-          const lead = leads.find((l) => l.id === t.lead);
-          return (
-            <div key={t.id} className="crmRow">
-              <div className="crmGrid">
-                <div className="crmTime">
-                  <b>
-                    {day === today
-                      ? "Hoje"
-                      : day.split("-").reverse().join("/")}
-                  </b>
-                  <small>{hour}</small>
-                </div>
-                <div>
-                  <b>{t.customer}</b>
-                  <a
-                    href={"https://wa.me/" + t.phone.slice(1)}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    {t.phone}
-                  </a>
-                </div>
-                <div className="crmKind">
-                  <Icon /> {kinds[t.kind].name}
-                  <small>
-                    {lead
-                      ? lead.origin + " → " + lead.destination
-                      : t.lead
-                        ? "Lead indisponível"
-                        : "Sem vínculo"}
-                  </small>
-                  {t.notes && (
-                    <button
-                      className="crmExpand"
-                      aria-expanded={detail === t.id}
-                      onClick={() => setDetail(detail === t.id ? "" : t.id)}
-                    >
-                      {detail === t.id
-                        ? "Ocultar observações"
-                        : "Ver observações"}
-                    </button>
+        {board ? (
+          <div className="kanban">
+            {columns.map((c) => {
+              const cards = shown.filter((t) => stageOf(t) === c.id);
+              return (
+                <div
+                  key={c.id}
+                  data-stage={c.id}
+                  className={"lane" + (drag?.over === c.id ? " over" : "")}
+                >
+                  <div className="laneTitle">
+                    {c.label}
+                    <span>{cards.length}</span>
+                  </div>
+                  {cards.map(renderRow)}
+                  {!cards.length && (
+                    <div className="dropHint">Solte um cartão aqui</div>
                   )}
                 </div>
-                <div>
-                  <span className={"tag " + colors[state]}>{state}</span>
-                  <small>
-                    {t.sync === "ok"
-                      ? t.done
-                        ? "Evento removido"
-                        : "Sincronizada"
-                      : t.sync === "error"
-                        ? "Falha na agenda · nova tentativa automática"
-                        : "Agenda pendente"}
-                  </small>
-                </div>
-                <div className="crmActions">
-                  {!t.done && (
-                    <button
-                      disabled={busy}
-                      aria-label={"Concluir tarefa de " + t.customer}
-                      title="Concluir tarefa"
-                      onClick={() => change("complete", t)}
+              );
+            })}
+            {drag && (
+              <>
+                <div className="dropBar">
+                  {columns.map((c) => (
+                    <div
+                      key={c.id}
+                      data-stage={c.id}
+                      className={drag.over === c.id ? "over" : ""}
                     >
-                      <Check />
-                    </button>
-                  )}
-                  <button
-                    disabled={busy}
-                    aria-label={"Editar tarefa de " + t.customer}
-                    title="Editar tarefa"
-                    onClick={() => edit(t)}
-                  >
-                    <Pencil />
-                  </button>
-                  <button
-                    disabled={busy}
-                    aria-label={"Excluir tarefa de " + t.customer}
-                    title="Excluir tarefa"
-                    onClick={() => change("delete", t)}
-                  >
-                    <Trash2 />
-                  </button>
+                      {c.label}
+                    </div>
+                  ))}
                 </div>
-              </div>
-              {detail === t.id && <p className="crmNotes">{t.notes}</p>}
-            </div>
-          );
-        })}
+                <div
+                  className="floatingCard"
+                  style={{
+                    left: Math.max(
+                      4,
+                      Math.min(window.innerWidth - 218, drag.x - 50),
+                    ),
+                    top: drag.y > 90 ? drag.y - 76 : drag.y + 16,
+                  }}
+                >
+                  {drag.task.customer}
+                  <small>{kinds[drag.task.kind].name}</small>
+                </div>
+              </>
+            )}
+          </div>
+        ) : (
+          shown.map(renderRow)
+        )}
         {data && (
           <footer>
             <CalendarDays />
