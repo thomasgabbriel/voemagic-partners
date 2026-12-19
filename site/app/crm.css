@@ -350,3 +350,68 @@
   width: 100%;
   border: 1px dashed #85a9a4;
 }
+.groupName {
+  flex: 1;
+  min-width: 100px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  font-size: 16px;
+}
+.groupCount {
+  font-size: 11px;
+  color: var(--mute);
+  margin-left: auto;
+}
+.groupContact,
+.groupStage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 14px;
+  color: var(--mute);
+  font-size: 12px;
+}
+.groupContact a {
+  color: inherit;
+}
+.groupCard progress {
+  display: block;
+  width: calc(100% - 28px);
+  margin: 10px 14px 14px;
+  height: 6px;
+  accent-color: #23875e;
+}
+.groupTask {
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+.groupTask .cardTop {
+  padding: 6px 14px;
+}
+.groupTask .crmKind {
+  font-weight: 600;
+}
+.groupTask .crmActions {
+  border: 0;
+  padding: 0;
+}
+.groupStage {
+  margin: 0;
+  padding: 12px 14px;
+  background: #f7faf9;
+  border-top: 1px solid var(--line);
+}
+.groupStage select {
+  margin: 0;
+  width: auto;
+  padding: 7px;
+}
+.lane .groupTask .crmActions {
+  gap: 4px;
+}
+.lane .groupTask .crmActions select {
+  min-width: 118px;
+  padding: 5px 2px;
+}

@@ -27,6 +27,7 @@ type Task = {
   id: string;
   revision: number;
   lead: string | null;
+  batch_id?: string | null;
   customer: string;
   phone: string;
   kind: keyof typeof kinds;
@@ -47,6 +48,11 @@ type Stage = (typeof columns)[number]["id"];
 const stageOf = (t: Task): Stage =>
   t.done ? "complete" : t.progress ? "doing" : "todo";
 type Drag = { task: Task; x: number; y: number; over?: Stage };
+const groupKey = (t: Task) => t.lead ?? t.batch_id ?? t.id;
+function groupStage(group: Task[]): Stage {
+  if (group.every((t) => t.done)) return "complete";
+  return group.some((t) => !t.done && t.progress) ? "doing" : "todo";
+}
 const formatter = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "America/Sao_Paulo",
   year: "numeric",
@@ -115,7 +121,27 @@ export default function CRM({
     };
   }, []);
   function move(t: Task, stage?: Stage) {
-    if (stage && stage !== stageOf(t)) void change(stage, t);
+    const group = groups.get(groupKey(t));
+    if (!stage || !group || stage === groupStage(group)) return;
+    if (group.length === 1) {
+      void change(stage, t);
+      return;
+    }
+    const open = group.filter((item) => !item.done);
+    const moving = open.length ? open : group;
+    if (
+      stage === "complete" &&
+      moving.length > 1 &&
+      !window.confirm(
+        "Concluir todas as " +
+          moving.length +
+          " tarefas em aberto deste cartão?",
+      )
+    )
+      return;
+    void change(stage, t, {
+      members: moving.map(({ id, revision }) => ({ id, revision })),
+    });
   }
   function grab(e: React.PointerEvent<HTMLDivElement>, task: Task) {
     const node = e.target as HTMLElement;
@@ -282,8 +308,82 @@ export default function CRM({
         normalize(query.trim()),
       ),
   );
+  const groups = new Map<string, Task[]>();
+  for (const task of tasks) {
+    const key = groupKey(task);
+    const group = groups.get(key);
+    if (group) group.push(task);
+    else groups.set(key, [task]);
+  }
+  const matches = new Set(shown.map(groupKey));
+  const visibleGroups = Array.from(groups.values()).filter((group) =>
+    matches.has(groupKey(group[0])),
+  );
   const today = local(now).slice(0, 10);
-  function renderRow(t: Task) {
+  function renderGroup(group: Task[]) {
+    const t = group[0];
+    if (group.length === 1) return renderRow(t);
+    const lead = leads.find((l) => l.id === t.lead);
+    const done = group.filter((item) => item.done).length;
+    return (
+      <div
+        key={groupKey(t)}
+        className={
+          "crmRow groupCard" + (drag?.task.id === t.id ? " moving" : "")
+        }
+        onPointerDown={(e) => grab(e, t)}
+        onPointerMove={slide}
+        onPointerUp={drop}
+        onLostPointerCapture={cancel}
+        onPointerCancel={cancel}
+      >
+        <div className="cardTop">
+          <span className="grip" title="Arrastar cartão">
+            <GripVertical />
+          </span>
+          <span className="groupName">{lead?.customer || t.customer}</span>
+          <span className="groupCount">
+            {done}/{group.length} concluídas
+          </span>
+        </div>
+        <div className="groupContact">
+          <a
+            href={"https://wa.me/" + t.phone.slice(1)}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {t.phone}
+          </a>
+          {lead && (
+            <span>
+              {lead.origin} → {lead.destination}
+            </span>
+          )}
+        </div>
+        <progress
+          aria-label="Tarefas concluídas"
+          max={group.length}
+          value={done}
+        />
+        {group.map((item) => renderRow(item, true))}
+        <label className="groupStage">
+          Mover cartão
+          <select
+            disabled={busy}
+            value={groupStage(group)}
+            onChange={(e) => move(t, e.target.value as Stage)}
+          >
+            {columns.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+    );
+  }
+  function renderRow(t: Task, grouped = false) {
     const [day, hour] = local(t.reminder).split("T"),
       state = statusOf(t, now),
       Icon = kinds[t.kind].icon;
@@ -292,22 +392,30 @@ export default function CRM({
       <div
         key={t.id}
         id={"crm-" + t.id}
-        className={"crmRow" + (drag?.task.id === t.id ? " moving" : "")}
-        onPointerDown={(e) => grab(e, t)}
-        onPointerMove={slide}
-        onPointerUp={drop}
-        onLostPointerCapture={cancel}
-        onPointerCancel={cancel}
+        className={
+          grouped
+            ? "groupTask"
+            : "crmRow" + (drag?.task.id === t.id ? " moving" : "")
+        }
+        onPointerDown={grouped ? undefined : (e) => grab(e, t)}
+        onPointerMove={grouped ? undefined : slide}
+        onPointerUp={grouped ? undefined : drop}
+        onLostPointerCapture={grouped ? undefined : cancel}
+        onPointerCancel={grouped ? undefined : cancel}
       >
         {board && (
           <div className="cardTop">
-            <span className="grip" title="Arrastar cartão">
-              <GripVertical />
-            </span>
+            {!grouped && (
+              <span className="grip" title="Arrastar cartão">
+                <GripVertical />
+              </span>
+            )}
             <span className={"tag " + colors[state]}>{state}</span>
             <span className="when">
-              {day === today ? "Hoje" : day.split("-").reverse().join("/")} ·{" "}
-              {hour}
+              {!grouped && day === today
+                ? "Hoje"
+                : day.split("-").reverse().join("/")}{" "}
+              · {hour}
             </span>
           </div>
         )}
@@ -315,30 +423,36 @@ export default function CRM({
           {!board && (
             <div className="crmTime">
               <b>
-                {day === today ? "Hoje" : day.split("-").reverse().join("/")}
+                {!grouped && day === today
+                  ? "Hoje"
+                  : day.split("-").reverse().join("/")}
               </b>
               <small>{hour}</small>
             </div>
           )}
-          <div>
-            <b>{t.customer}</b>
-            <a
-              href={"https://wa.me/" + t.phone.slice(1)}
-              target="_blank"
-              rel="noreferrer"
-            >
-              {t.phone}
-            </a>
-          </div>
+          {!grouped && (
+            <div>
+              <b>{t.customer}</b>
+              <a
+                href={"https://wa.me/" + t.phone.slice(1)}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {t.phone}
+              </a>
+            </div>
+          )}
           <div className="crmKind">
             <Icon /> {kinds[t.kind].name}
-            <small>
-              {lead
-                ? lead.origin + " → " + lead.destination
-                : t.lead
-                  ? "Lead indisponível"
-                  : "Sem vínculo"}
-            </small>
+            {!grouped && (
+              <small>
+                {lead
+                  ? lead.origin + " → " + lead.destination
+                  : t.lead
+                    ? "Lead indisponível"
+                    : "Sem vínculo"}
+              </small>
+            )}
             {t.notes && (
               <button
                 className="crmExpand"
@@ -367,7 +481,11 @@ export default function CRM({
                 aria-label={"Mover tarefa de " + t.customer}
                 disabled={busy}
                 value={stageOf(t)}
-                onChange={(e) => move(t, e.target.value as Stage)}
+                onChange={(e) =>
+                  grouped
+                    ? change(e.target.value, t)
+                    : move(t, e.target.value as Stage)
+                }
               >
                 {columns.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -525,7 +643,9 @@ export default function CRM({
         {board ? (
           <div className="kanban">
             {columns.map((c) => {
-              const cards = shown.filter((t) => stageOf(t) === c.id);
+              const cards = visibleGroups.filter(
+                (group) => groupStage(group) === c.id,
+              );
               return (
                 <div
                   key={c.id}
@@ -536,7 +656,7 @@ export default function CRM({
                     {c.label}
                     <span>{cards.length}</span>
                   </div>
-                  {cards.map(renderRow)}
+                  {cards.map(renderGroup)}
                   {!cards.length && (
                     <div className="dropHint">Solte um cartão aqui</div>
                   )}
@@ -567,13 +687,17 @@ export default function CRM({
                   }}
                 >
                   {drag.task.customer}
-                  <small>{kinds[drag.task.kind].name}</small>
+                  <small>
+                    {(groups.get(groupKey(drag.task))?.length ?? 0) > 1
+                      ? "Mover cartão do cliente"
+                      : kinds[drag.task.kind].name}
+                  </small>
                 </div>
               </>
             )}
           </div>
         ) : (
-          shown.map(renderRow)
+          shown.map((t) => renderRow(t))
         )}
         {data && (
           <footer>
