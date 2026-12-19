@@ -1,0 +1,124 @@
+.crm dialog {
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  width: min(560px, 94vw);
+  max-width: 94vw;
+  color: var(--ink);
+  max-height: 96dvh;
+}
+.crm dialog::backdrop {
+  background: #05292e66;
+}
+.crm dialog form {
+  width: 100%;
+  padding: 18px 22px;
+}
+.crm dialog input,
+.crm dialog select {
+  min-width: 0;
+  max-width: 100%;
+}
+.crm textarea,
+.leadEditor textarea {
+  font: inherit;
+  display: block;
+  width: 100%;
+  color: var(--ink);
+  border: 1px solid #d8e1de;
+  border-radius: 9px;
+  padding: 9px 12px;
+  resize: vertical;
+  margin: 5px 0;
+}
+.crmGrid {
+  display: grid;
+  grid-template-columns: minmax(100px, 0.8fr) 1.4fr 2fr 1.1fr 135px;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 20px;
+  font-size: 13px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.crmHead {
+  background: #e8efed;
+  font-weight: 500;
+  font-size: 12px;
+}
+.crmRow:hover {
+  background: #f7faf9;
+}
+.crmGrid small,
+.crmGrid a {
+  display: block;
+  color: var(--mute);
+  font-size: 12px;
+  margin-top: 3px;
+}
+.crmActions {
+  display: flex;
+  gap: 5px;
+}
+.crmActions button {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+}
+.crmActions button:last-child {
+  color: #a41e29;
+}
+.crmExpand {
+  font-size: 12px;
+  text-decoration: underline;
+  border: 0;
+  padding: 2px 0;
+  background: transparent;
+}
+.crmNotes,
+.crmEmpty {
+  padding: 18px 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #f7faf9;
+}
+.crmEmpty {
+  text-align: center;
+  padding: 36px 12px;
+}
+.crm footer {
+  border-top: 1px solid var(--line);
+}
+.crm footer svg {
+  flex-shrink: 0;
+}
+@media (max-width: 950px) {
+  .crmHead {
+    display: none;
+  }
+  .crmRow .crmGrid {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px;
+    padding: 16px;
+  }
+  .crmTime {
+    text-align: right;
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .crmKind {
+    grid-column: 1/-1;
+  }
+  .crm .filters select {
+    min-width: 120px;
+  }
+  .crm dialog form {
+    padding: 15px;
+  }
+}
+@media (max-width: 600px) {
+  .crm .filters select:first-of-type {
+    flex-basis: 100%;
+    width: 100%;
+  }
+}

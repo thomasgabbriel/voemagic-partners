@@ -1,4 +1,5 @@
 "use client";
+import CRM from "./CRM";
 import Network from "./Network";
 import FinancialFields, { decimalValue } from "./FinancialFields";
 import { useEffect, useState } from "react";
@@ -88,7 +89,10 @@ export default function Dashboard({
   logout: () => void;
   onBlocked: () => void;
 }) {
-  const [network, setNetwork] = useState(false);
+  const [view, setView] = useState<"leads" | "network" | "crm">("leads");
+  const [memo, setMemo] = useState<string>(),
+    [noteError, setNoteError] = useState(false),
+    [retryNote, retry] = useState(0);
   const [sheet, set] = useState<Row>(initial),
     [edit, open] = useState<Row>(),
     [stage, choose] = useState(""),
@@ -163,6 +167,20 @@ export default function Dashboard({
   const admin = sheet?.me.admin,
     partners: Row[] = sheet?.partners || [],
     all: Row[] = sheet?.rows || [];
+  const saleEditor = admin && edit?.id && !correcting && mode === "sale";
+  useEffect(() => {
+    if (!saleEditor || memo !== undefined || !edit?.id) return;
+    let active = true;
+    setNoteError(false);
+    db.rpc("financial_note", { lead_id: edit.id }).then(({ data, error }) => {
+      if (!active) return;
+      if (error) setNoteError(true);
+      else setMemo(data ?? "");
+    });
+    return () => {
+      active = false;
+    };
+  }, [saleEditor, memo, edit?.id, edit?.revision, retryNote, db]);
   const owner = (id: string) => partners.find((p) => p.id === id)?.name;
   const rows = all.filter(
     (r) =>
@@ -308,7 +326,11 @@ export default function Dashboard({
     lock(true);
     say("");
     try {
-      const { error } = await db.rpc("save_entry", { d });
+      if (saleEditor && memo === undefined) return;
+      const { error } = await db.rpc(
+        saleEditor ? "save_sale_with_note" : "save_entry",
+        { d },
+      );
       if (error) {
         say(
           error.code === "P0001"
@@ -341,6 +363,10 @@ export default function Dashboard({
     }
   }
   const detail = (r: Row, correction = false) => {
+    if (edit?.id !== r.id || edit?.revision !== r.revision || !edit) {
+      setMemo(undefined);
+      setNoteError(false);
+    }
     setDirty(false);
     correct(correction);
     setTrip(r.trip === "Múltiplos destinos" ? "" : r.trip || "");
@@ -363,15 +389,31 @@ export default function Dashboard({
       <main>
         {sheet && (
           <nav className="views">
-            <button aria-pressed={!network} onClick={() => setNetwork(false)}>
+            <button
+              aria-pressed={view === "leads"}
+              onClick={() => setView("leads")}
+            >
               Leads e vendas
             </button>
-            <button aria-pressed={network} onClick={() => setNetwork(true)}>
+            <button
+              aria-pressed={view === "network"}
+              onClick={() => setView("network")}
+            >
               Rede de influencers
             </button>
+            {admin && (
+              <button
+                aria-pressed={view === "crm"}
+                onClick={() => setView("crm")}
+              >
+                CRM
+              </button>
+            )}
           </nav>
         )}
-        {network && db && sheet ? (
+        {admin && view === "crm" ? (
+          <CRM db={db} leads={all} />
+        ) : view === "network" && db && sheet ? (
           <Network
             key={sheet.me.id}
             db={db}
@@ -874,6 +916,42 @@ export default function Dashboard({
                         quote={mode === "quote"}
                       />
                     )}
+                    {saleEditor && (
+                      <>
+                        <label>
+                          Observações financeiras
+                          <textarea
+                            name="financial_note"
+                            rows={3}
+                            maxLength={12000}
+                            value={memo ?? ""}
+                            disabled={memo === undefined}
+                            onChange={(e) => setMemo(e.target.value)}
+                            placeholder={
+                              memo === undefined
+                                ? "Carregando…"
+                                : "Passagens, bagagens, taxas, descontos e outras despesas"
+                            }
+                          />
+                        </label>
+                        {noteError ? (
+                          <p role="alert">
+                            Falha ao carregar as observações.
+                            <button
+                              type="button"
+                              onClick={() => retry((n) => n + 1)}
+                            >
+                              Tentar novamente
+                            </button>
+                          </p>
+                        ) : (
+                          <small>
+                            Visíveis apenas para administradores. Não alteram os
+                            cálculos.
+                          </small>
+                        )}
+                      </>
+                    )}
                     {edit.paid_on && (
                       <p className="hint">
                         O pagamento de {brl(edit.paid_amount)} permanece
@@ -887,7 +965,10 @@ export default function Dashboard({
             {msg && <p role="alert">{msg}</p>}
             <div className="editorFooter">
               {(!edit.id || correcting || admin) && (
-                <button className="primary" disabled={busy}>
+                <button
+                  className="primary"
+                  disabled={busy || (saleEditor && memo === undefined)}
+                >
                   {mode === "payment" && edit.id && !correcting
                     ? stage === "Paga"
                       ? "Confirmar pagamento"
