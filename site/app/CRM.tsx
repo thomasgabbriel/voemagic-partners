@@ -23,6 +23,11 @@ const kinds = {
   followup: { name: "Realizar follow-up com o cliente", icon: MessagesSquare },
   return: { name: "Comprar passagem de volta cancelável", icon: Ticket },
 };
+const shortNames = {
+  checkin: "Check-in",
+  followup: "Follow-up",
+  return: "Volta cancelável",
+};
 type Task = {
   id: string;
   revision: number;
@@ -292,7 +297,9 @@ export default function CRM({
   }, [draft]);
   const [rows, setRows] = useState([0]);
   const nextRow = useRef(1);
+  const [changed, setChanged] = useState(false);
   function edit(t?: Task) {
+    setChanged(false);
     setRows([0]);
     say("");
     fail("");
@@ -392,7 +399,7 @@ export default function CRM({
   const today = local(now).slice(0, 10);
   function renderGroup(group: Task[]) {
     const t = group[0];
-    if (group.length === 1) return renderRow(t);
+
     const lead = leads.find((l) => l.id === t.lead);
     const done = group.filter((item) => item.done).length;
     return (
@@ -411,10 +418,14 @@ export default function CRM({
           <span className="grip" title="Arrastar cartão">
             <GripVertical />
           </span>
-          <span className="groupName">{lead?.customer || t.customer}</span>
-          <span className="groupCount">
-            {done}/{group.length} concluídas
+          <span className="groupName">
+            {group.length === 1 ? t.customer : lead?.customer || t.customer}
           </span>
+          {group.length > 1 && (
+            <span className="groupCount" title="Tarefas concluídas">
+              {done}/{group.length} concluídas
+            </span>
+          )}
         </div>
         <div className="groupContact">
           <a
@@ -431,12 +442,41 @@ export default function CRM({
           )}
         </div>
         <Flight lead={lead} />
-        <progress
-          aria-label="Tarefas concluídas"
-          max={group.length}
-          value={done}
-        />
-        {group.map((item) => renderRow(item, true))}
+        {group.length > 1 && (
+          <progress
+            aria-label="Tarefas concluídas"
+            max={group.length}
+            value={done}
+          />
+        )}
+        {group.map((item) => {
+          const [date, hour] = local(item.reminder).split("T");
+          const day = date.split("-").reverse().join("/");
+          const state = statusOf(item, now);
+          const title =
+            kinds[item.kind].name + " · " + day + " às " + hour + " · " + state;
+          return (
+            <button
+              type="button"
+              key={item.id}
+              id={"crm-" + item.id}
+              className={"compactTask " + colors[state]}
+              disabled={busy}
+              aria-label={"Editar tarefa de " + item.customer + " · " + title}
+              title={title}
+              onClick={() => edit(item)}
+            >
+              <span className="taskTitle">
+                {item.done ? <Check /> : <i />}
+                {shortNames[item.kind]}
+              </span>
+              <time dateTime={item.reminder}>
+                {day} · {hour}
+              </time>
+              <Pencil />
+            </button>
+          );
+        })}
         <label className="groupStage">
           Mover cartão
           <select
@@ -454,77 +494,38 @@ export default function CRM({
       </div>
     );
   }
-  function renderRow(t: Task, grouped = false) {
+  function renderRow(t: Task) {
     const [day, hour] = local(t.reminder).split("T"),
       state = statusOf(t, now),
       Icon = kinds[t.kind].icon;
     const lead = leads.find((l) => l.id === t.lead);
     return (
-      <div
-        key={t.id}
-        id={"crm-" + t.id}
-        className={
-          grouped
-            ? "groupTask"
-            : "crmRow" + (drag?.task.id === t.id ? " moving" : "")
-        }
-        onPointerDown={grouped ? undefined : (e) => grab(e, t)}
-        onPointerMove={grouped ? undefined : slide}
-        onPointerUp={grouped ? undefined : drop}
-        onLostPointerCapture={grouped ? undefined : cancel}
-        onPointerCancel={grouped ? undefined : cancel}
-      >
-        {board && (
-          <div className="cardTop">
-            {!grouped && (
-              <span className="grip" title="Arrastar cartão">
-                <GripVertical />
-              </span>
-            )}
-            <span className={"tag " + colors[state]}>{state}</span>
-            <span className="when">
-              {!grouped && day === today
-                ? "Hoje"
-                : day.split("-").reverse().join("/")}{" "}
-              · {hour}
-            </span>
-          </div>
-        )}
+      <div key={t.id} id={"crm-" + t.id} className="crmRow">
         <div className="crmGrid">
-          {!board && (
-            <div className="crmTime">
-              <b>
-                {!grouped && day === today
-                  ? "Hoje"
-                  : day.split("-").reverse().join("/")}
-              </b>
-              <small>{hour}</small>
-            </div>
-          )}
-          {!grouped && (
-            <div>
-              <b>{t.customer}</b>
-              <a
-                href={"https://wa.me/" + t.phone.slice(1)}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {t.phone}
-              </a>
-            </div>
-          )}
+          <div className="crmTime">
+            <b>{day === today ? "Hoje" : day.split("-").reverse().join("/")}</b>
+            <small>{hour}</small>
+          </div>
+          <div>
+            <b>{t.customer}</b>
+            <a
+              href={"https://wa.me/" + t.phone.slice(1)}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {t.phone}
+            </a>
+          </div>
           <div className="crmKind">
             <Icon /> {kinds[t.kind].name}
-            {!grouped && (
-              <small>
-                {lead
-                  ? lead.origin + " → " + lead.destination
-                  : t.lead
-                    ? "Lead indisponível"
-                    : "Sem vínculo"}
-              </small>
-            )}
-            {!grouped && <Flight lead={lead} />}
+            <small>
+              {lead
+                ? lead.origin + " → " + lead.destination
+                : t.lead
+                  ? "Lead indisponível"
+                  : "Sem vínculo"}
+            </small>
+            <Flight lead={lead} />
             {t.before_minutes != null && !t.done && (
               <small>{offsetLabel(t.before_minutes)}</small>
             )}
@@ -539,7 +540,7 @@ export default function CRM({
             )}
           </div>
           <div className="sync">
-            {!board && <span className={"tag " + colors[state]}>{state}</span>}
+            <span className={"tag " + colors[state]}>{state}</span>
             <small>
               {t.sync === "ok"
                 ? t.done
@@ -551,24 +552,6 @@ export default function CRM({
             </small>
           </div>
           <div className="crmActions">
-            {board && (
-              <select
-                aria-label={"Mover tarefa de " + t.customer}
-                disabled={busy}
-                value={stageOf(t)}
-                onChange={(e) =>
-                  grouped
-                    ? change(e.target.value, t)
-                    : move(t, e.target.value as Stage)
-                }
-              >
-                {columns.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-            )}
             {!t.done && (
               <button
                 disabled={busy}
@@ -796,6 +779,7 @@ export default function CRM({
       >
         {draft && (
           <form
+            onChange={() => setChanged(true)}
             onSubmit={(e) => {
               e.preventDefault();
               const form = new FormData(e.currentTarget);
@@ -834,6 +818,51 @@ export default function CRM({
                 <X />
               </button>
             </div>
+            {draft.id && (
+              <div className="taskOptions">
+                <span className={"tag " + colors[statusOf(draft as Task, now)]}>
+                  {statusOf(draft as Task, now)}
+                </span>
+                <small>
+                  {draft.sync === "ok"
+                    ? draft.done
+                      ? "Evento removido"
+                      : "Agenda sincronizada"
+                    : draft.sync === "error"
+                      ? "Falha na agenda · nova tentativa automática"
+                      : "Agenda pendente"}
+                </small>
+                <div>
+                  {columns
+                    .filter((c) => c.id !== stageOf(draft as Task))
+                    .map((c) => (
+                      <button
+                        type="button"
+                        key={c.id}
+                        disabled={busy || changed}
+                        onClick={() => change(c.id, draft)}
+                      >
+                        {c.id === "complete"
+                          ? "Concluir tarefa"
+                          : c.id === "todo"
+                            ? "Voltar a fazer"
+                            : "Em andamento"}
+                      </button>
+                    ))}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => change("delete", draft)}
+                  >
+                    <Trash2 />
+                    Excluir tarefa
+                  </button>
+                </div>
+                {changed && (
+                  <small>Salve as alterações antes de mudar a etapa.</small>
+                )}
+              </div>
+            )}
             <label>
               Vincular a um lead (opcional)
               <select

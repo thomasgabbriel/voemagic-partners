@@ -224,38 +224,6 @@
   width: 21px;
   height: 21px;
 }
-.when {
-  margin-left: auto;
-  font-size: 12px;
-  font-weight: 500;
-}
-.lane .crmGrid {
-  grid-template-columns: minmax(0, 1fr);
-  padding: 6px 15px 14px;
-  gap: 10px;
-  border: none;
-}
-.lane .crmGrid b {
-  font-size: 16px;
-}
-.lane .crmKind svg {
-  margin-right: 3px;
-}
-.lane .crmActions {
-  border-top: 1px solid var(--line);
-  padding-top: 10px;
-  flex-wrap: wrap;
-}
-.lane .crmActions select {
-  flex: 1;
-  min-width: 122px;
-  padding: 6px;
-  font-size: 12px;
-}
-.lane .crmNotes {
-  user-select: text;
-  cursor: text;
-}
 .dropHint {
   border: 1px dashed #b6c8c6;
   border-radius: 10px;
@@ -379,27 +347,13 @@
 .groupCard progress {
   display: block;
   width: calc(100% - 28px);
-  margin: 10px 14px 14px;
+  margin: 8px 14px;
   height: 6px;
   accent-color: #23875e;
 }
-.groupTask {
-  border-top: 1px solid var(--line);
-  padding-top: 6px;
-}
-.groupTask .cardTop {
-  padding: 6px 14px;
-}
-.groupTask .crmKind {
-  font-weight: 600;
-}
-.groupTask .crmActions {
-  border: 0;
-  padding: 0;
-}
 .groupStage {
   margin: 0;
-  padding: 12px 14px;
+  padding: 6px 12px;
   background: #f7faf9;
   border-top: 1px solid var(--line);
 }
@@ -407,13 +361,6 @@
   margin: 0;
   width: auto;
   padding: 7px;
-}
-.lane .groupTask .crmActions {
-  gap: 4px;
-}
-.lane .groupTask .crmActions select {
-  min-width: 118px;
-  padding: 5px 2px;
 }
 .flightLabel {
   background: #f4ebdd;
@@ -429,4 +376,75 @@
 }
 .taskBlock input[readonly] {
   background: #e8efed;
+}
+.groupContact {
+  margin-bottom: 8px;
+}
+.compactTask {
+  width: 100%;
+  min-height: 44px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  display: grid;
+  grid-template-columns: 1fr auto 16px;
+  gap: 7px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.compactTask .taskTitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.taskTitle i {
+  width: 7px;
+  height: 7px;
+  background: #d88b31;
+  border-radius: 50%;
+}
+.compactTask.lost i {
+  background: #ca3944;
+}
+.compactTask.lost time {
+  color: #bb2734;
+}
+.compactTask.won .taskTitle {
+  color: #187550;
+}
+.compactTask svg {
+  width: 14px;
+  height: 14px;
+}
+.compactTask time {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.compactTask:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+.taskOptions {
+  margin-top: 10px;
+  background: #f2f6f5;
+  padding: 10px;
+  border-radius: 10px;
+}
+.taskOptions,
+.taskOptions > div {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.taskOptions > div {
+  width: 100%;
+}
+.taskOptions button {
+  font-size: 12px;
+  padding: 8px;
+}
+.taskOptions button:last-child {
+  color: #a41e29;
 }
