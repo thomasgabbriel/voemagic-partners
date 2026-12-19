@@ -38,6 +38,7 @@ type Task = {
   kind: keyof typeof kinds;
   reminder: string;
   before_minutes?: number | null;
+  alerts?: number[] | null;
   notes: string;
   progress: boolean;
   done: boolean;
@@ -80,7 +81,6 @@ const normalize = (s: string) =>
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "");
 
-const offsets = [0, 30, 60, 120, 180, 360, 720, 1440, 2880, 4320, 10080];
 function offsetLabel(minutes: number) {
   return minutes === 0
     ? "No horário do voo"
@@ -97,54 +97,127 @@ function Flight({ lead }: { lead?: Lead }) {
     </div>
   );
 }
-function Reminder({ lead, draft }: { lead?: Lead; draft: Partial<Task> }) {
-  const [offset, setOffset] = useState(String(draft.before_minutes ?? ""));
-  const active = lead?.flight_time ? offset : "";
+function alertOffsets(t: Partial<Task>) {
+  return t.before_minutes == null
+    ? []
+    : t.alerts?.length
+      ? t.alerts
+      : [t.before_minutes];
+}
+// A tarefa vence no último aviso. Até lá o cartão mostra o próximo.
+function nextAlert(t: Task, now: number) {
+  if (t.done || t.before_minutes == null) return t.reminder;
+  const flight = Date.parse(t.reminder) + t.before_minutes * 60000;
+  const next = alertOffsets(t)
+    .map((m) => flight - m * 60000)
+    .find((date) => date >= now);
+  return next == null ? t.reminder : new Date(next).toISOString();
+}
+function Reminder({
+  lead,
+  draft,
+  onFixed,
+}: {
+  lead?: Lead;
+  draft: Partial<Task>;
+  onFixed: () => void;
+}) {
+  const [chosen, setChosen] = useState(() => alertOffsets(draft));
   const [fixed, setFixed] = useState(
     draft.reminder ? local(draft.reminder) : "",
   );
-  const time =
-    active !== ""
-      ? local(
-          Date.parse(
-            lead!.departure + "T" + lead!.flight_time.slice(0, 5) + ":00-03:00",
-          ) -
-            Number(active) * 60000,
-        )
-      : fixed;
+  const flight = lead?.flight_time
+    ? Date.parse(
+        lead.departure + "T" + lead.flight_time.slice(0, 5) + ":00-03:00",
+      )
+    : null;
+  const active = flight == null ? [] : chosen;
+  const last = active.at(-1);
   return (
     <>
-      {lead?.flight_time ? (
-        <label>
-          Quando avisar
-          <select
-            name="before_minutes"
-            value={active}
-            onChange={(e) => setOffset(e.target.value)}
-          >
-            <option value="">Data e hora fixas</option>
-            {offsets.map((n) => (
-              <option key={n} value={n}>
-                {offsetLabel(n)}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : (
-        <input type="hidden" name="before_minutes" value="" />
+      <input type="hidden" name="before_minutes" value={last ?? ""} />
+      <input type="hidden" name="alerts" value={active.join(",")} />
+      {flight !== null && (
+        <fieldset className="alertChoices">
+          <legend>Quando avisar</legend>
+          <small>Marque até 5 avisos antes do voo.</small>
+          <div className="alertTimes">
+            {[4320, 2880, 1440, 720, 360, 180, 120, 60, 30, 0, 10080].map(
+              (m) => {
+                const selected = active.includes(m);
+                return (
+                  <label key={m}>
+                    <input
+                      type="checkbox"
+                      checked={selected}
+                      disabled={!selected && active.length >= 5}
+                      onChange={() => {
+                        setChosen(
+                          selected
+                            ? active.filter((v) => v !== m)
+                            : [...active, m].sort((a, b) => b - a),
+                        );
+                      }}
+                    />
+                    <span>
+                      {m === 0 ? "No voo" : m === 30 ? "30 min" : m / 60 + " h"}
+                    </span>
+                  </label>
+                );
+              },
+            )}
+          </div>
+          {active.length > 0 && (
+            <>
+              <div className="alertSchedule">
+                <b>Avisos em horário de Brasília</b>
+                {active.map((m) => {
+                  const [day, hour] = local(flight - m * 60000).split("T");
+                  return (
+                    <div key={m}>
+                      <span>
+                        {m === 0
+                          ? "No voo"
+                          : m === 30
+                            ? "30 min antes"
+                            : m / 60 + " h antes"}
+                      </span>
+                      <time>
+                        {day.split("-").reverse().join("/")} · {hour}
+                      </time>
+                    </div>
+                  );
+                })}
+              </div>
+              <small>Os avisos acompanham as mudanças do voo.</small>
+              <button
+                type="button"
+                onClick={() => {
+                  setChosen([]);
+                  setFixed(local(flight - (last ?? 0) * 60000));
+                  onFixed();
+                }}
+              >
+                Usar data e hora fixas
+              </button>
+            </>
+          )}
+        </fieldset>
       )}
-      <label>
-        Data e horário do lembrete (Brasília)
-        <input
-          name="local_time"
-          required
-          type="datetime-local"
-          value={time}
-          readOnly={active !== ""}
-          onChange={(e) => setFixed(e.target.value)}
-        />
-      </label>
-      {active !== "" && <small>O aviso acompanha as mudanças do voo.</small>}
+      {last != null ? (
+        <input type="hidden" name="local_time" value="" />
+      ) : (
+        <label>
+          Data e horário do lembrete (Brasília)
+          <input
+            name="local_time"
+            type="datetime-local"
+            required
+            value={fixed}
+            onChange={(e) => setFixed(e.target.value)}
+          />
+        </label>
+      )}
     </>
   );
 }
@@ -376,7 +449,11 @@ export default function CRM({
     );
   }
   const selectedLead = leads.find((l) => l.id === draft?.lead);
-  const tasks = data?.tasks || [];
+  const tasks = [...(data?.tasks || [])].sort(
+    (a, b) =>
+      Number(a.done) - Number(b.done) ||
+      Date.parse(nextAlert(a, now)) - Date.parse(nextAlert(b, now)),
+  );
   const shown = tasks.filter(
     (t) =>
       (!kind || t.kind === kind) &&
@@ -450,7 +527,8 @@ export default function CRM({
           />
         )}
         {group.map((item) => {
-          const [date, hour] = local(item.reminder).split("T");
+          const next = nextAlert(item, now);
+          const [date, hour] = local(next).split("T");
           const day = date.split("-").reverse().join("/");
           const state = statusOf(item, now);
           const title =
@@ -470,7 +548,7 @@ export default function CRM({
                 {item.done ? <Check /> : <i />}
                 {shortNames[item.kind]}
               </span>
-              <time dateTime={item.reminder}>
+              <time dateTime={next}>
                 {day} · {hour}
               </time>
               <Pencil />
@@ -495,7 +573,7 @@ export default function CRM({
     );
   }
   function renderRow(t: Task) {
-    const [day, hour] = local(t.reminder).split("T"),
+    const [day, hour] = local(nextAlert(t, now)).split("T"),
       state = statusOf(t, now),
       Icon = kinds[t.kind].icon;
     const lead = leads.find((l) => l.id === t.lead);
@@ -527,7 +605,7 @@ export default function CRM({
             </small>
             <Flight lead={lead} />
             {t.before_minutes != null && !t.done && (
-              <small>{offsetLabel(t.before_minutes)}</small>
+              <small>{alertOffsets(t).map(offsetLabel).join(" · ")}</small>
             )}
             {t.notes && (
               <button
@@ -615,7 +693,7 @@ export default function CRM({
           <strong>
             {
               tasks.filter(
-                (t) => !t.done && local(t.reminder).startsWith(today),
+                (t) => !t.done && local(nextAlert(t, now)).startsWith(today),
               ).length
             }
           </strong>
@@ -795,6 +873,7 @@ export default function CRM({
                 kind: form.getAll("kind")[i],
                 local_time: form.getAll("local_time")[i],
                 before_minutes: form.getAll("before_minutes")[i],
+                alerts: form.getAll("alerts")[i],
                 notes: form.getAll("notes")[i],
               }));
               change("batch", draft, {
@@ -944,7 +1023,11 @@ export default function CRM({
                     ))}
                   </select>
                 </label>
-                <Reminder lead={selectedLead} draft={draft} />
+                <Reminder
+                  lead={selectedLead}
+                  draft={draft}
+                  onFixed={() => setChanged(true)}
+                />
                 <label>
                   Observações
                   <textarea

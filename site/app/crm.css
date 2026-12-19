@@ -448,3 +448,73 @@
 .taskOptions button:last-child {
   color: #a41e29;
 }
+.alertChoices {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  margin: 14px 0 0;
+}
+.alertChoices legend {
+  font-weight: 600;
+  padding: 0;
+  font-size: 13px;
+}
+.alertChoices small {
+  color: var(--mute);
+}
+.alertTimes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(74px, 1fr));
+  gap: 6px;
+  margin: 9px 0;
+}
+.alertTimes label {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+  background: white;
+  font-size: 12px;
+  min-height: 40px;
+}
+.alertTimes label:has(:checked) {
+  background: #e2f4ee;
+  border-color: #228778;
+}
+.alertTimes label:has(:disabled) {
+  opacity: 0.5;
+}
+.alertTimes label input {
+  margin: 0;
+  width: 14px;
+  height: 14px;
+  accent-color: var(--ink);
+}
+.alertSchedule {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 8px 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+.alertSchedule div {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+  margin-top: 6px;
+}
+.alertChoices button {
+  font-size: 12px;
+  padding: 6px 0;
+  border: none;
+  text-decoration: underline;
+  background: transparent;
+}
