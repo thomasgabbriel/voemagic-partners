@@ -21,6 +21,23 @@ const canPartnerEdit = (row?: Row) =>
   row?.editable && ["Pendente", "Validada"].includes(row.status);
 const brl = (n: number) =>
   n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+// A planilha usa a cotação. Os valores finais continuam no editor da venda.
+function quoteProfit(row: Row) {
+  if (row.quote == null || row.quote_cost == null) return null;
+  return (Math.round(row.quote * 100) - Math.round(row.quote_cost * 100)) / 100;
+}
+function QuoteCells({ row }: { row: Row }) {
+  const profit = quoteProfit(row);
+  return (
+    <>
+      <td>{row.quote == null ? "—" : brl(row.quote)}</td>
+      <td>{row.quote_cost == null ? "—" : brl(row.quote_cost)}</td>
+      <td title="Valor cotação menos valor custo">
+        {profit == null ? "—" : brl(profit)}
+      </td>
+    </>
+  );
+}
 const date = (v: string) => v?.slice(0, 10).split("-").reverse().join("/");
 const leadLabels = {
   pending: "Pendentes",
@@ -252,6 +269,7 @@ export default function Dashboard({
     "%",
     "Valor cotação",
     "Valor custo",
+    "Lucro Bruto",
     "Comissão estimada",
     "Comissão",
     "Pagamento",
@@ -275,6 +293,7 @@ export default function Dashboard({
       r.rate,
       r.quote,
       r.quote_cost,
+      quoteProfit(r)?.toFixed(2),
       r.estimated_commission,
       r.commission,
       date(r.paid_on),
@@ -587,9 +606,9 @@ export default function Dashboard({
                             ...(admin ? ["Parceiro"] : []),
                             "Viagem",
                             "Status",
-                            ...(admin ? ["Venda", "Custos"] : []),
                             "Valor cotação",
                             "Valor custo",
+                            "Lucro Bruto",
                             "Comissão",
                             "Ida",
                             "Volta",
@@ -624,18 +643,7 @@ export default function Dashboard({
                             <td>
                               <StatusBadge status={r.status} />
                             </td>
-                            {admin && (
-                              <>
-                                <td>
-                                  {sales.includes(r) ? brl(r.gross) : "—"}
-                                </td>
-                                <td>{sales.includes(r) ? brl(r.cost) : "—"}</td>
-                              </>
-                            )}
-                            <td>{r.quote == null ? "—" : brl(r.quote)}</td>
-                            <td>
-                              {r.quote_cost == null ? "—" : brl(r.quote_cost)}
-                            </td>
+                            <QuoteCells row={r} />
                             <td>
                               <b>
                                 {r.estimated_commission != null
