@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { Bell, Send, Mail, X, RefreshCw } from "lucide-react";
-const targets = { telegram: "Telegram", email: "E-mail 1", email2: "E-mail 2" };
+const targets = {
+  telegram: "Telegram",
+  email: "E-mail 1",
+  email2: "E-mail 2",
+  email3: "E-mail 3",
+  email4: "E-mail 4",
+};
 const labels = {
   waiting: "Na fila",
   retry: "Nova tentativa",
@@ -139,8 +145,8 @@ export default function Notices({ db }: { db: SupabaseClient }) {
                         ? "Aguardando configuração"
                         : k === "telegram"
                           ? "Grupo privado"
-                          : count === 2
-                            ? "Dois destinatários"
+                          : count > 1
+                            ? count + " destinatários"
                             : "Um destinatário"}
                     </small>
                   </span>
