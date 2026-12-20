@@ -1,3 +1,4 @@
+import Notices from "./Notices";
 import { useEffect, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
@@ -757,14 +758,17 @@ export default function CRM({
           <h1>CRM</h1>
           <p>Vendas confirmadas e tarefas · Horário de Brasília</p>
         </div>
-        <button
-          className="primary"
-          onClick={() => edit()}
-          disabled={!data || busy}
-        >
-          <Plus />
-          Nova tarefa
-        </button>
+        <div className="noticeActions">
+          <Notices db={db} />
+          <button
+            className="primary"
+            onClick={() => edit()}
+            disabled={!data || busy}
+          >
+            <Plus />
+            Nova tarefa
+          </button>
+        </div>
       </div>
       <section>
         {["Pendente", "Atrasada", "Concluída"].map((s, i) => (

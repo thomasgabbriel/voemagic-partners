@@ -541,3 +541,56 @@
   padding: 5px 8px;
   min-height: 34px;
 }
+.crm dialog.noticeDialog {
+  padding: 20px;
+  text-align: left;
+}
+.noticeActions,
+.noticeOption,
+.noticeItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.noticeActions {
+  flex-wrap: wrap;
+}
+.noticeDialog .noticeActions {
+  margin: 14px 0;
+}
+.noticeInfo {
+  background: #e5f4ed;
+  border-radius: 10px;
+  padding: 12px;
+  margin: 12px 0;
+}
+.noticeOption,
+.noticeItem {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  margin: 0;
+}
+.noticeOption span,
+.noticeItem span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.noticeDialog small {
+  display: block;
+  color: var(--mute);
+  font-weight: 400;
+}
+.noticeOption input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--ink);
+  cursor: pointer;
+  margin: 0;
+}
+.noticeItem b {
+  font-size: 12px;
+}
+.noticeDialog h2 {
+  font-size: 21px;
+}
