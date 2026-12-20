@@ -209,8 +209,23 @@ export default function Dashboard({
   const admin = sheet?.me.admin,
     partners: Row[] = sheet?.partners || [],
     all: Row[] = sheet?.rows || [];
-  const saleEditor = admin && edit?.id && !correcting && mode === "sale";
-  const partnerNote = !admin && edit?.id && leadState(edit.status) === "won";
+  // A migração do CRM pode chegar depois da publicação do site.
+  const [crmReady, setCrmReady] = useState(false);
+  useEffect(() => {
+    let active = true;
+    async function check() {
+      const { data } = await db.rpc("crm_ready");
+      if (active && data === true) setCrmReady(true);
+    }
+    void check();
+    return () => {
+      active = false;
+    };
+  }, [db]);
+  const saleEditor =
+    crmReady && admin && edit?.id && !correcting && mode === "sale";
+  const partnerNote =
+    crmReady && !admin && edit?.id && leadState(edit.status) === "won";
   const showNote = Boolean(saleEditor || partnerNote);
   useEffect(() => {
     if (!showNote || !edit?.id || (admin && memo !== undefined)) return;
@@ -469,7 +484,7 @@ export default function Dashboard({
             >
               Rede de influencers
             </button>
-            {admin && (
+            {crmReady && admin && (
               <button
                 aria-pressed={view === "crm"}
                 onClick={() => setView("crm")}
@@ -479,7 +494,7 @@ export default function Dashboard({
             )}
           </nav>
         )}
-        {admin && view === "crm" ? (
+        {crmReady && admin && view === "crm" ? (
           <CRM db={db} leads={all} />
         ) : view === "network" && db && sheet ? (
           <Network
