@@ -627,3 +627,53 @@
   white-space: normal;
   text-align: left;
 }
+.recipients {
+  padding: 10px 0;
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+.recipient {
+  width: 100%;
+  padding: 10px;
+  background: #f4f8f7;
+  border-radius: 12px;
+}
+.recipientTop,
+.recipientTop label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.recipientTop label {
+  margin: 0 auto 0 0;
+  font-size: 12px;
+}
+.crm .recipientTop input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--ink);
+}
+.recipients button {
+  font-size: 12px;
+  padding: 6px 9px;
+  min-height: 34px;
+}
+.recipientTop button:last-child {
+  color: #ae2930;
+}
+.recipient input:not([type="checkbox"]) {
+  width: 100%;
+  margin: 7px 0 0;
+  background: white;
+}
+.noticeDialog .noticeActions {
+  position: sticky;
+  bottom: 0;
+  background: white;
+  padding: 8px 0;
+}
