@@ -1,3 +1,4 @@
+import { spain, fromBrasilia } from "./NoticeTime";
 import Notices from "./Notices";
 import { useEffect, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -111,6 +112,9 @@ function Flight({ lead }: { lead?: Lead }) {
     <div className="flightLabel">
       <Plane /> Voo de ida · {lead.departure.split("-").reverse().join("/")} às{" "}
       {lead.flight_time.slice(0, 5)} (Brasília)
+      <small className="esTime">
+        Madri · {spain(fromBrasilia(lead.departure, lead.flight_time))}
+      </small>
     </div>
   );
 }
@@ -144,9 +148,7 @@ function Reminder({
     draft.reminder ? local(draft.reminder) : "",
   );
   const flight = lead?.flight_time
-    ? Date.parse(
-        lead.departure + "T" + lead.flight_time.slice(0, 5) + ":00-03:00",
-      )
+    ? fromBrasilia(lead.departure, lead.flight_time)
     : null;
   const active = flight == null ? [] : chosen;
   const last = active.at(-1);
@@ -187,7 +189,7 @@ function Reminder({
           {active.length > 0 && (
             <>
               <div className="alertSchedule">
-                <b>Avisos em horário de Brasília</b>
+                <b>Horários do mesmo aviso</b>
                 {active.map((m) => {
                   const [day, hour] = local(flight - m * 60000).split("T");
                   return (
@@ -200,7 +202,10 @@ function Reminder({
                             : m / 60 + " h antes"}
                       </span>
                       <time>
-                        {day.split("-").reverse().join("/")} · {hour}
+                        Brasília · {day.split("-").reverse().join("/")} · {hour}
+                        <small className="esTime">
+                          Madri · {spain(flight - m * 60000)}
+                        </small>
                       </time>
                     </div>
                   );
@@ -233,6 +238,11 @@ function Reminder({
             value={fixed}
             onChange={(e) => setFixed(e.target.value)}
           />
+          {fixed && (
+            <small className="esTime" aria-live="polite">
+              Em Madri · {spain(Date.parse(fixed + "-03:00"))}
+            </small>
+          )}
         </label>
       )}
     </>
@@ -602,7 +612,15 @@ export default function CRM({
           const day = date.split("-").reverse().join("/");
           const state = statusOf(item, now);
           const title =
-            kinds[item.kind].name + " · " + day + " às " + hour + " · " + state;
+            kinds[item.kind].name +
+            " · " +
+            day +
+            " às " +
+            hour +
+            " (Brasília) · Madri · " +
+            spain(next) +
+            " · " +
+            state;
           return (
             <button
               type="button"
@@ -619,7 +637,8 @@ export default function CRM({
                 {shortNames[item.kind]}
               </span>
               <time dateTime={next}>
-                {day} · {hour}
+                BR · {day} · {hour}
+                <span className="esTime">ES · {spain(next)}</span>
               </time>
               <Pencil />
             </button>
@@ -665,7 +684,8 @@ export default function CRM({
         <div className="crmGrid">
           <div className="crmTime">
             <b>{day === today ? "Hoje" : day.split("-").reverse().join("/")}</b>
-            <small>{hour}</small>
+            <small>Brasília · {hour}</small>
+            <small className="esTime">Madri · {spain(nextAlert(t, now))}</small>
           </div>
           <div>
             <b>{t.customer}</b>
@@ -756,7 +776,13 @@ export default function CRM({
       <div className="bar">
         <div>
           <h1>CRM</h1>
-          <p>Vendas confirmadas e tarefas · Horário de Brasília</p>
+          <p>
+            Agende em Brasília (BR) · Veja também Madri (ES)
+            <small className="zoneNow">
+              Agora · Brasília {local(now).slice(11)} · Madri{" "}
+              {spain(now).slice(-5)}
+            </small>
+          </p>
         </div>
         <div className="noticeActions">
           <Notices db={db} />

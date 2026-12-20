@@ -594,3 +594,36 @@
 .noticeDialog h2 {
   font-size: 21px;
 }
+.crm .esTime,
+.crm .zoneNow {
+  display: block;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #416468;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.crm .zoneNow {
+  margin-top: 4px;
+}
+.crm .compactTask .esTime {
+  font-size: inherit;
+}
+.crm .compactTask time,
+.crm .alertSchedule time {
+  text-align: right;
+}
+.crm .alertSchedule > div {
+  flex-wrap: wrap;
+}
+.crm .alertSchedule time {
+  margin-left: auto;
+}
+.crm .alertSchedule time .esTime {
+  font-size: inherit;
+}
+.crm .compactTask .taskTitle {
+  min-width: 0;
+  white-space: normal;
+  text-align: left;
+}

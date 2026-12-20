@@ -1,3 +1,4 @@
+import { spain } from "./NoticeTime";
 import { useEffect, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { Bell, Send, Mail, X, RefreshCw } from "lucide-react";
@@ -129,8 +130,9 @@ export default function Notices({ db }: { db: SupabaseClient }) {
                 : "Serviço sem conexão recente."}
             </p>
             <p>
-              Use os horários de cada tarefa, no fuso de Brasília. Ao concluir
-              ou excluir a tarefa, os próximos avisos são cancelados.
+              Agende em Brasília. Madri mostra o mesmo instante, com ajuste de
+              verão. Ao concluir ou excluir a tarefa, os próximos avisos são
+              cancelados.
             </p>
             {(["telegram", "email"] as const).map((k) => {
               const Icon = k === "telegram" ? Send : Mail;
@@ -216,7 +218,9 @@ export default function Notices({ db }: { db: SupabaseClient }) {
                   timeZone: "America/Sao_Paulo",
                   dateStyle: "short",
                   timeStyle: "short",
-                })}
+                })}{" "}
+                (Brasília)
+                <span className="esTime">Madri · {spain(h.updated)}</span>
               </small>
             </span>
             <b>{labels[h.state]}</b>
