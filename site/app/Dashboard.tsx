@@ -495,7 +495,14 @@ export default function Dashboard({
           </nav>
         )}
         {crmReady && admin && view === "crm" ? (
-          <CRM db={db} leads={all} />
+          <CRM
+            db={db}
+            leads={all.map((l) => ({
+              ...l,
+              influencer: owner(l.partner),
+              confirmed: leadState(l.status) === "won",
+            }))}
+          />
         ) : view === "network" && db && sheet ? (
           <Network
             key={sheet.me.id}

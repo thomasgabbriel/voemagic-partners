@@ -44,7 +44,12 @@ type Task = {
   done: boolean;
   sync: "ok" | "pending" | "error";
 };
-type Result = { tasks: Task[]; online: boolean; queue: number };
+type Result = {
+  tasks: Task[];
+  online: boolean;
+  queue: number;
+  positions?: Record<string, { stage: Stage; version: string }>;
+};
 type Lead = Record<string, any>;
 const columns = [
   { id: "todo", label: "A fazer" },
@@ -54,8 +59,19 @@ const columns = [
 type Stage = (typeof columns)[number]["id"];
 const stageOf = (t: Task): Stage =>
   t.done ? "complete" : t.progress ? "doing" : "todo";
-type Drag = { task: Task; x: number; y: number; over?: Stage };
-const groupKey = (t: Task) => t.lead ?? t.batch_id ?? t.id;
+type SaleCard = {
+  id: string;
+  lead: string;
+  customer: string;
+  phone: string;
+  kind: null;
+  stage: Stage;
+  version?: string;
+};
+type Card = Task | SaleCard;
+type Drag = { task: Card; x: number; y: number; over?: Stage };
+const groupKey = (t: Card) =>
+  "stage" in t ? t.lead : (t.lead ?? t.batch_id ?? t.id);
 function groupStage(group: Task[]): Stage {
   if (group.every((t) => t.done)) return "complete";
   return group.some((t) => !t.done && t.progress) ? "doing" : "todo";
@@ -242,7 +258,7 @@ export default function CRM({
   const [board, setBoard] = useState(true);
   const [drag, setDrag] = useState<Drag>();
   const start = useRef<{
-    task: Task;
+    task: Card;
     pointer: number;
     x: number;
     y: number;
@@ -267,7 +283,17 @@ export default function CRM({
       window.removeEventListener("blur", cancel);
     };
   }, []);
-  function move(t: Task, stage?: Stage) {
+  function move(t: Card, stage?: Stage) {
+    if ("stage" in t) {
+      if (stage && stage !== t.stage)
+        void change(
+          stage,
+          { id: t.id, customer: t.customer },
+          { version: t.version },
+          "crm_move_sale",
+        );
+      return;
+    }
     const group = groups.get(groupKey(t));
     if (!stage || !group || stage === groupStage(group)) return;
     if (group.length === 1) {
@@ -290,9 +316,10 @@ export default function CRM({
       members: moving.map(({ id, revision }) => ({ id, revision })),
     });
   }
-  function grab(e: React.PointerEvent<HTMLDivElement>, task: Task) {
+  function grab(e: React.PointerEvent<HTMLDivElement>, task: Card) {
     const node = e.target as HTMLElement;
     if (
+      ("stage" in task && !data?.positions) ||
       !board ||
       busy ||
       e.button !== 0 ||
@@ -338,7 +365,9 @@ export default function CRM({
     async function load() {
       if (fetching) return;
       fetching = true;
-      const { data, error } = await db.rpc("crm_tasks");
+      let { data, error } = await db.rpc("crm_board");
+      if (error?.code === "PGRST202")
+        ({ data, error } = await db.rpc("crm_tasks"));
       fetching = false;
       if (!active) return;
       if (error) {
@@ -371,7 +400,7 @@ export default function CRM({
   const [rows, setRows] = useState([0]);
   const nextRow = useRef(1);
   const [changed, setChanged] = useState(false);
-  function edit(t?: Task) {
+  function edit(t?: Task, lead?: Lead) {
     setChanged(false);
     setRows([0]);
     say("");
@@ -379,7 +408,13 @@ export default function CRM({
     setDraft(
       t
         ? { ...t, lead: leads.some((l) => l.id === t.lead) ? t.lead : "" }
-        : { ...empty, kind: "checkin" },
+        : {
+            ...empty,
+            kind: "checkin",
+            ...(lead
+              ? { lead: lead.id, customer: lead.customer, phone: lead.phone }
+              : {}),
+          },
     );
   }
   function close() {
@@ -391,6 +426,7 @@ export default function CRM({
     action: string,
     t: Partial<Task>,
     fields?: Record<string, unknown>,
+    rpc = "crm_change",
   ) {
     if (busy) return;
     if (
@@ -406,7 +442,7 @@ export default function CRM({
     fail("");
     say("");
     const { data: id, error } = await db
-      .rpc("crm_change", {
+      .rpc(rpc, {
         d: { action, id: t.id, revision: t.revision, ...fields },
       })
       .abortSignal(AbortSignal.timeout(15000))
@@ -454,13 +490,22 @@ export default function CRM({
       Number(a.done) - Number(b.done) ||
       Date.parse(nextAlert(a, now)) - Date.parse(nextAlert(b, now)),
   );
+  const byLead = new Map(leads.map((l) => [l.id, l]));
+  const term = normalize(query.trim());
+  function matchLead(l?: Lead) {
+    return (
+      !!l &&
+      normalize(
+        [l.customer, l.phone, l.influencer, l.origin, l.destination].join(" "),
+      ).includes(term)
+    );
+  }
   const shown = tasks.filter(
     (t) =>
       (!kind || t.kind === kind) &&
       (!filter || statusOf(t, now) === filter) &&
-      normalize(t.customer + " " + t.phone + " " + t.notes).includes(
-        normalize(query.trim()),
-      ),
+      (normalize(t.customer + " " + t.phone + " " + t.notes).includes(term) ||
+        matchLead(byLead.get(t.lead))),
   );
   const groups = new Map<string, Task[]>();
   for (const task of tasks) {
@@ -473,15 +518,33 @@ export default function CRM({
   const visibleGroups = Array.from(groups.values()).filter((group) =>
     matches.has(groupKey(group[0])),
   );
+  const sales: SaleCard[] =
+    data && !kind && (!filter || filter === "Sem tarefas")
+      ? leads
+          .filter(
+            (l) =>
+              l.confirmed && !l.deleted_at && !groups.has(l.id) && matchLead(l),
+          )
+          .map((l) => ({
+            id: l.id,
+            lead: l.id,
+            customer: l.customer,
+            phone: l.phone,
+            kind: null,
+            stage: data.positions?.[l.id]?.stage ?? "todo",
+            version: data.positions?.[l.id]?.version,
+          }))
+      : [];
   const today = local(now).slice(0, 10);
-  function renderGroup(group: Task[]) {
-    const t = group[0];
+  function renderGroup(t: Card) {
+    const group = groups.get(groupKey(t)) ?? [];
 
-    const lead = leads.find((l) => l.id === t.lead);
+    const lead = byLead.get(t.lead);
     const done = group.filter((item) => item.done).length;
     return (
       <div
         key={groupKey(t)}
+        id={"stage" in t ? "crm-" + t.id : undefined}
         className={
           "crmRow groupCard" + (drag?.task.id === t.id ? " moving" : "")
         }
@@ -495,15 +558,21 @@ export default function CRM({
           <span className="grip" title="Arrastar cartão">
             <GripVertical />
           </span>
-          <span className="groupName">
-            {group.length === 1 ? t.customer : lead?.customer || t.customer}
-          </span>
+          <span className="groupName">{lead?.customer || t.customer}</span>
           {group.length > 1 && (
             <span className="groupCount" title="Tarefas concluídas">
               {done}/{group.length} concluídas
             </span>
           )}
         </div>
+        {lead && (
+          <div className="groupContact ownerLine">
+            <span>
+              Influencer · <b>{lead.influencer || "Não identificado"}</b>
+            </span>
+            {lead.confirmed && <span>Venda Confirmada</span>}
+          </div>
+        )}
         <div className="groupContact">
           <a
             href={"https://wa.me/" + t.phone.slice(1)}
@@ -555,11 +624,24 @@ export default function CRM({
             </button>
           );
         })}
+        {lead && (
+          <div className="addLinked">
+            {!group.length && <span>Sem tarefas</span>}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => edit(undefined, lead)}
+            >
+              <Plus />
+              Adicionar tarefa
+            </button>
+          </div>
+        )}
         <label className="groupStage">
           Mover cartão
           <select
-            disabled={busy}
-            value={groupStage(group)}
+            disabled={busy || ("stage" in t && !data?.positions)}
+            value={"stage" in t ? t.stage : groupStage(group)}
             onChange={(e) => move(t, e.target.value as Stage)}
           >
             {columns.map((c) => (
@@ -576,7 +658,7 @@ export default function CRM({
     const [day, hour] = local(nextAlert(t, now)).split("T"),
       state = statusOf(t, now),
       Icon = kinds[t.kind].icon;
-    const lead = leads.find((l) => l.id === t.lead);
+    const lead = byLead.get(t.lead);
     return (
       <div key={t.id} id={"crm-" + t.id} className="crmRow">
         <div className="crmGrid">
@@ -586,6 +668,11 @@ export default function CRM({
           </div>
           <div>
             <b>{t.customer}</b>
+            {lead && (
+              <small>
+                Influencer · {lead.influencer || "Não identificado"}
+              </small>
+            )}
             <a
               href={"https://wa.me/" + t.phone.slice(1)}
               target="_blank"
@@ -668,7 +755,7 @@ export default function CRM({
       <div className="bar">
         <div>
           <h1>CRM</h1>
-          <p>Tarefas e lembretes · Horário de Brasília</p>
+          <p>Vendas confirmadas e tarefas · Horário de Brasília</p>
         </div>
         <button
           className="primary"
@@ -709,7 +796,7 @@ export default function CRM({
               aria-label="Pesquisar tarefas"
               value={query}
               onChange={(e) => search(e.target.value)}
-              placeholder="Cliente, WhatsApp ou observações"
+              placeholder="Cliente, influencer, WhatsApp ou observações"
             />
           </div>
           <select
@@ -730,6 +817,7 @@ export default function CRM({
             onChange={(e) => select(e.target.value)}
           >
             <option value="">Todos os status</option>
+            <option>Sem tarefas</option>
             {Object.keys(colors).map((s) => (
               <option key={s}>{s}</option>
             ))}
@@ -765,20 +853,21 @@ export default function CRM({
             <span>Ações</span>
           </div>
         )}
-        {!shown.length && (
+        {!shown.length && !sales.length && (
           <p className="crmEmpty">
             {!data
               ? error
                 ? "CRM indisponível"
                 : "Carregando tarefas…"
-              : tasks.length
-                ? "Nenhuma tarefa corresponde aos filtros."
+              : tasks.length || term || filter || kind
+                ? "Nenhum resultado para os filtros."
                 : "Nenhuma tarefa cadastrada. Use Nova tarefa para começar."}
           </p>
         )}
         {board ? (
           <div className="kanban">
             {columns.map((c) => {
+              const unassigned = sales.filter((t) => t.stage === c.id);
               const cards = visibleGroups.filter(
                 (group) => groupStage(group) === c.id,
               );
@@ -790,10 +879,11 @@ export default function CRM({
                 >
                   <div className="laneTitle">
                     {c.label}
-                    <span>{cards.length}</span>
+                    <span>{cards.length + unassigned.length}</span>
                   </div>
-                  {cards.map(renderGroup)}
-                  {!cards.length && (
+                  {cards.map((g) => renderGroup(g[0]))}
+                  {unassigned.map(renderGroup)}
+                  {!cards.length && !unassigned.length && (
                     <div className="dropHint">Solte um cartão aqui</div>
                   )}
                 </div>
@@ -824,16 +914,57 @@ export default function CRM({
                 >
                   {drag.task.customer}
                   <small>
-                    {(groups.get(groupKey(drag.task))?.length ?? 0) > 1
-                      ? "Mover cartão do cliente"
-                      : kinds[drag.task.kind].name}
+                    {"stage" in drag.task
+                      ? "Venda Confirmada"
+                      : (groups.get(groupKey(drag.task))?.length ?? 0) > 1
+                        ? "Mover cartão do cliente"
+                        : kinds[drag.task.kind].name}
                   </small>
                 </div>
               </>
             )}
           </div>
         ) : (
-          shown.map((t) => renderRow(t))
+          <>
+            {shown.map(renderRow)}
+            {sales.map((t) => {
+              const lead = byLead.get(t.lead)!;
+              return (
+                <div key={t.id} className="crmRow">
+                  <div className="crmGrid">
+                    <div className="crmTime">Sem aviso</div>
+                    <div>
+                      <b>{t.customer}</b>
+                      <small>
+                        Influencer · {lead.influencer || "Não identificado"}
+                      </small>
+                      <a
+                        href={"https://wa.me/" + t.phone.slice(1)}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {t.phone}
+                      </a>
+                    </div>
+                    <div className="crmKind">
+                      Sem tarefas
+                      <small>
+                        {lead.origin} → {lead.destination}
+                      </small>
+                      <Flight lead={lead} />
+                    </div>
+                    <span>{columns.find((c) => c.id === t.stage)?.label}</span>
+                    <button
+                      disabled={busy}
+                      onClick={() => edit(undefined, lead)}
+                    >
+                      Adicionar tarefa
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </>
         )}
         {data && (
           <footer>

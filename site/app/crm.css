@@ -518,3 +518,26 @@
   text-decoration: underline;
   background: transparent;
 }
+.ownerLine {
+  overflow-wrap: anywhere;
+}
+.ownerLine span + span {
+  color: #11643c;
+  font-weight: 500;
+}
+.addLinked {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 12px;
+  color: var(--mute);
+  font-size: 12px;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.addLinked button {
+  margin-left: auto;
+  font-size: 12px;
+  padding: 5px 8px;
+  min-height: 34px;
+}
