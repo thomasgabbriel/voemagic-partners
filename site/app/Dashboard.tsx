@@ -31,18 +31,34 @@ const isSale = (row: Row) =>
 const sheetCommission = (row: Row) =>
   row.estimated_commission ?? (isSale(row) ? row.commission : null);
 
+function netProfitCents(row: Row, gross = quoteProfit(row)) {
+  if (gross == null) return null;
+  return (
+    Math.round(gross * 100) - Math.round((sheetCommission(row) ?? 0) * 100)
+  );
+}
+
+function NetProfitCell({ row }: { row: Row }) {
+  const cents = netProfitCents(row);
+  return (
+    <td title="Lucro bruto menos comissão">
+      {cents == null ? "—" : brl(cents / 100)}
+    </td>
+  );
+}
+
 function profitCards(rows: Row[]) {
   let grossCents = 0;
-  let commissionCents = 0;
+  let netCents = 0;
   for (const row of rows) {
     const profit = quoteProfit(row);
     if (profit == null) continue;
     grossCents += Math.round(profit * 100);
-    commissionCents += Math.round((sheetCommission(row) ?? 0) * 100);
+    netCents += netProfitCents(row, profit) ?? 0;
   }
   return [
     ["Lucro bruto total", brl(grossCents / 100)],
-    ["Lucro líquido total", brl((grossCents - commissionCents) / 100)],
+    ["Lucro líquido total", brl(netCents / 100)],
   ];
 }
 
@@ -651,6 +667,7 @@ export default function Dashboard({
                             "Valor custo",
                             "Lucro Bruto",
                             "Comissão",
+                            ...(admin ? ["Lucro Líquido"] : []),
                             "Ida",
                             "Volta",
                             "Pessoas",
@@ -705,6 +722,7 @@ export default function Dashboard({
                                 </small>
                               )}
                             </td>
+                            {admin && <NetProfitCell row={r} />}
                             <td>{date(r.departure)}</td>
                             <td>{date(r.arrival) || "—"}</td>
                             <td>{r.passengers}</td>
