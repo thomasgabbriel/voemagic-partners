@@ -568,7 +568,7 @@ export default function Dashboard({
                 <section className={admin ? "adminTotals" : undefined}>
                   {[
                     ["Indicações", rows.length],
-                    ["Vendas", admin ? brl(sum(sales, "gross")) : sales.length],
+                    ["Vendas", admin ? brl(sum(sales, "quote")) : sales.length],
                     [
                       "Comissões em aberto",
                       brl(
