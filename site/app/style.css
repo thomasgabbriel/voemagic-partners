@@ -120,6 +120,14 @@ section {
   margin: 26px 0;
   gap: 16px;
 }
+@media (min-width: 821px) {
+  .adminTotals {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+.adminTotals strong {
+  overflow-wrap: anywhere;
+}
 article,
 .panel,
 form {

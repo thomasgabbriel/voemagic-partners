@@ -26,6 +26,26 @@ function quoteProfit(row: Row) {
   if (row.quote == null || row.quote_cost == null) return null;
   return (Math.round(row.quote * 100) - Math.round(row.quote_cost * 100)) / 100;
 }
+const isSale = (row: Row) =>
+  ["Vendida", "Aprovada", "Paga"].includes(row.status);
+const sheetCommission = (row: Row) =>
+  row.estimated_commission ?? (isSale(row) ? row.commission : null);
+
+function profitCards(rows: Row[]) {
+  let grossCents = 0;
+  let commissionCents = 0;
+  for (const row of rows) {
+    const profit = quoteProfit(row);
+    if (profit == null) continue;
+    grossCents += Math.round(profit * 100);
+    commissionCents += Math.round((sheetCommission(row) ?? 0) * 100);
+  }
+  return [
+    ["Lucro bruto total", brl(grossCents / 100)],
+    ["Lucro líquido total", brl((grossCents - commissionCents) / 100)],
+  ];
+}
+
 function QuoteCells({ row }: { row: Row }) {
   const profit = quoteProfit(row);
   return (
@@ -267,9 +287,7 @@ export default function Dashboard({
   );
   const sum = (list: Row[], key: string) =>
     list.reduce((a, r) => a + Math.round(r[key] * 100), 0) / 100;
-  const sales = rows.filter((r) =>
-    ["Vendida", "Aprovada", "Paga"].includes(r.status),
-  );
+  const sales = rows.filter(isSale);
   const columns = [
     "Cadastro",
     "Cliente",
@@ -534,7 +552,7 @@ export default function Dashboard({
             {!edit && msg && <p role="status">{msg}</p>}
             {sheet && (
               <>
-                <section>
+                <section className={admin ? "adminTotals" : undefined}>
                   {[
                     ["Indicações", rows.length],
                     ["Vendas", admin ? brl(sum(sales, "gross")) : sales.length],
@@ -556,6 +574,7 @@ export default function Dashboard({
                         ),
                       ),
                     ],
+                    ...(admin ? profitCards(rows) : []),
                   ].map(([label, v]) => (
                     <article key={label}>
                       {label}
@@ -668,11 +687,9 @@ export default function Dashboard({
                             <QuoteCells row={r} />
                             <td>
                               <b>
-                                {r.estimated_commission != null
-                                  ? brl(r.estimated_commission)
-                                  : sales.includes(r)
-                                    ? brl(r.commission)
-                                    : "—"}
+                                {sheetCommission(r) == null
+                                  ? "—"
+                                  : brl(sheetCommission(r))}
                               </b>
                               {r.estimated_commission != null && (
                                 <small className="estimate">Estimada</small>
