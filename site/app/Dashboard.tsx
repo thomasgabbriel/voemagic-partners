@@ -66,7 +66,7 @@ function profitCards(rows: Row[]) {
     netCents += netProfitCents(row, profit) ?? 0;
   }
   return [
-    ["Lucro bruto total", brl(grossCents / 100)],
+    ["Lucro bruto total", brl(grossCents / 100), "(sem descontar a comissão)"],
     ["Lucro líquido total", brl(netCents / 100)],
   ];
 }
@@ -606,9 +606,15 @@ export default function Dashboard({
                       ),
                     ],
                     ...(admin ? profitCards(sales) : []),
-                  ].map(([label, v]) => (
+                  ].map(([label, v, note]) => (
                     <article key={label}>
                       {label}
+                      {note && (
+                        <>
+                          {" "}
+                          <em>{note}</em>
+                        </>
+                      )}
                       <strong>{v}</strong>
                     </article>
                   ))}

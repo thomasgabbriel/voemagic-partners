@@ -125,6 +125,11 @@ section {
     grid-template-columns: repeat(3, 1fr);
   }
 }
+.adminTotals em {
+  display: inline-block;
+  font-size: 0.88em;
+  font-style: italic;
+}
 .adminTotals strong {
   overflow-wrap: anywhere;
 }
