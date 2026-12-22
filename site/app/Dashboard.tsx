@@ -21,18 +21,30 @@ const canPartnerEdit = (row?: Row) =>
   row?.editable && ["Pendente", "Validada"].includes(row.status);
 const brl = (n: number) =>
   n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-// A planilha usa a cotação. Os valores finais continuam no editor da venda.
-function quoteProfit(row: Row) {
-  if (!isSale(row) || row.quote == null || row.quote_cost == null) return null;
-  return (Math.round(row.quote * 100) - Math.round(row.quote_cost * 100)) / 100;
-}
 const isSale = (row: Row) => leadState(row.status) === "won";
+
+// O perfil do influencer recebe apenas os valores da cotação.
+function sheetAmounts(row: Row, admin: boolean) {
+  const sold = isSale(row);
+  const value = admin ? (sold ? row.gross : null) : row.quote;
+  const cost = admin ? (sold ? row.cost : null) : row.quote_cost;
+  const profit =
+    sold && value != null && cost != null
+      ? (Math.round(value * 100) - Math.round(cost * 100)) / 100
+      : null;
+  return { value, cost, profit };
+}
 const sheetCommission = (row: Row) =>
   isSale(row) ? row.commission : row.estimated_commission;
 
-function netProfitCents(row: Row, gross = quoteProfit(row)) {
+function netProfitCents(row: Row, gross = sheetAmounts(row, true).profit) {
   if (gross == null) return null;
   return Math.round(gross * 100) - Math.round((row.commission ?? 0) * 100);
+}
+
+function netProfitForCsv(row: Row) {
+  const cents = netProfitCents(row);
+  return cents == null ? "" : (cents / 100).toFixed(2);
 }
 
 function NetProfitCell({ row }: { row: Row }) {
@@ -48,7 +60,7 @@ function profitCards(rows: Row[]) {
   let grossCents = 0;
   let netCents = 0;
   for (const row of rows) {
-    const profit = quoteProfit(row);
+    const { profit } = sheetAmounts(row, true);
     if (profit == null) continue;
     grossCents += Math.round(profit * 100);
     netCents += netProfitCents(row, profit) ?? 0;
@@ -59,13 +71,19 @@ function profitCards(rows: Row[]) {
   ];
 }
 
-function QuoteCells({ row }: { row: Row }) {
-  const profit = quoteProfit(row);
+function AmountCells({ row, admin }: { row: Row; admin: boolean }) {
+  const { value, cost, profit } = sheetAmounts(row, admin);
   return (
     <>
-      <td>{row.quote == null ? "—" : brl(row.quote)}</td>
-      <td>{row.quote_cost == null ? "—" : brl(row.quote_cost)}</td>
-      <td title="Valor cotação menos valor custo">
+      <td>{value == null ? "—" : brl(value)}</td>
+      <td>{cost == null ? "—" : brl(cost)}</td>
+      <td
+        title={
+          admin
+            ? "Valor da venda menos custo efetivo"
+            : "Valor cotação menos valor custo"
+        }
+      >
         {profit == null ? "—" : brl(profit)}
       </td>
     </>
@@ -311,11 +329,11 @@ export default function Dashboard({
     "Volta",
     "Pax",
     "Status",
-    ...(admin ? ["Venda", "Custos", "Lucro"] : []),
+    ...(admin ? ["Valor Venda", "Valor custo", "Lucro Bruto"] : []),
     "%",
     "Valor cotação",
-    "Valor custo",
-    "Lucro Bruto",
+    admin ? "Custo cotado" : "Valor custo",
+    admin ? "Lucro Líquido" : "Lucro Bruto",
     "Comissão estimada",
     "Comissão",
     "Pagamento",
@@ -333,13 +351,13 @@ export default function Dashboard({
       leadLabels[leadState(r.status)],
       ...(admin
         ? sales.includes(r)
-          ? [r.gross, r.cost, (r.gross - r.cost).toFixed(2)]
+          ? [r.gross, r.cost, sheetAmounts(r, true).profit?.toFixed(2)]
           : ["", "", ""]
         : []),
       r.rate,
       r.quote,
       r.quote_cost,
-      quoteProfit(r)?.toFixed(2),
+      admin ? netProfitForCsv(r) : sheetAmounts(r, false).profit?.toFixed(2),
       r.estimated_commission,
       isSale(r) ? r.commission : "",
       date(r.paid_on),
@@ -568,7 +586,7 @@ export default function Dashboard({
                 <section className={admin ? "adminTotals" : undefined}>
                   {[
                     ["Indicações", rows.length],
-                    ["Vendas", admin ? brl(sum(sales, "quote")) : sales.length],
+                    ["Vendas", admin ? brl(sum(sales, "gross")) : sales.length],
                     [
                       "Comissões em aberto",
                       brl(
@@ -660,7 +678,7 @@ export default function Dashboard({
                             ...(admin ? ["Parceiro"] : []),
                             "Viagem",
                             "Status",
-                            "Valor cotação",
+                            admin ? "Valor Venda" : "Valor cotação",
                             "Valor custo",
                             "Lucro Bruto",
                             "Comissão",
@@ -698,7 +716,7 @@ export default function Dashboard({
                             <td>
                               <StatusBadge status={r.status} />
                             </td>
-                            <QuoteCells row={r} />
+                            <AmountCells row={r} admin={admin} />
                             <td>
                               <b>
                                 {sheetCommission(r) == null
@@ -918,7 +936,7 @@ export default function Dashboard({
                   )}
                   <p>
                     Valor cotação {edit.quote == null ? "—" : brl(edit.quote)} ·
-                    Valor custo{" "}
+                    Custo cotado{" "}
                     {edit.quote_cost == null ? "—" : brl(edit.quote_cost)}
                   </p>
                   {edit.paid_on && (
