@@ -23,19 +23,16 @@ const brl = (n: number) =>
   n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 // A planilha usa a cotação. Os valores finais continuam no editor da venda.
 function quoteProfit(row: Row) {
-  if (row.quote == null || row.quote_cost == null) return null;
+  if (!isSale(row) || row.quote == null || row.quote_cost == null) return null;
   return (Math.round(row.quote * 100) - Math.round(row.quote_cost * 100)) / 100;
 }
-const isSale = (row: Row) =>
-  ["Vendida", "Aprovada", "Paga"].includes(row.status);
+const isSale = (row: Row) => leadState(row.status) === "won";
 const sheetCommission = (row: Row) =>
-  row.estimated_commission ?? (isSale(row) ? row.commission : null);
+  isSale(row) ? row.commission : row.estimated_commission;
 
 function netProfitCents(row: Row, gross = quoteProfit(row)) {
   if (gross == null) return null;
-  return (
-    Math.round(gross * 100) - Math.round((sheetCommission(row) ?? 0) * 100)
-  );
+  return Math.round(gross * 100) - Math.round((row.commission ?? 0) * 100);
 }
 
 function NetProfitCell({ row }: { row: Row }) {
@@ -344,7 +341,7 @@ export default function Dashboard({
       r.quote_cost,
       quoteProfit(r)?.toFixed(2),
       r.estimated_commission,
-      r.commission,
+      isSale(r) ? r.commission : "",
       date(r.paid_on),
     ]);
     const safe = (v: any) => {
@@ -585,12 +582,12 @@ export default function Dashboard({
                       "Comissões pagas",
                       brl(
                         sum(
-                          rows.filter((r) => r.paid_on),
+                          sales.filter((r) => r.paid_on),
                           "paid_amount",
                         ),
                       ),
                     ],
-                    ...(admin ? profitCards(rows) : []),
+                    ...(admin ? profitCards(sales) : []),
                   ].map(([label, v]) => (
                     <article key={label}>
                       {label}
@@ -708,7 +705,7 @@ export default function Dashboard({
                                   ? "—"
                                   : brl(sheetCommission(r))}
                               </b>
-                              {r.estimated_commission != null && (
+                              {!isSale(r) && r.estimated_commission != null && (
                                 <small className="estimate">Estimada</small>
                               )}{" "}
                               {r.rate != null && <small>{r.rate}%</small>}
@@ -893,7 +890,7 @@ export default function Dashboard({
                   <p>
                     {owner(edit.partner)} · <StatusBadge status={edit.status} />{" "}
                     {edit.rate != null && <>· {edit.rate}% </>}·{" "}
-                    {edit.estimated_commission != null
+                    {!isSale(edit) && edit.estimated_commission != null
                       ? "Estimada " + brl(edit.estimated_commission)
                       : leadState(edit.status) === "won"
                         ? brl(edit.commission)
