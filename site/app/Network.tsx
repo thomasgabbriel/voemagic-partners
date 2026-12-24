@@ -285,7 +285,7 @@ export default function Network({
             <table>
               <thead>
                 <tr>
-                  <th>Indicado</th>
+                  <th>Influencer que indicou</th>
                   {admin && (
                     <>
                       <th>Quem recebe</th>
@@ -294,7 +294,7 @@ export default function Network({
                   )}
                   <th>Venda</th>
                   <th>Lucro da venda</th>
-                  <th>Comissão do indicado</th>
+                  <th>Comissão do Influencer</th>
                   <th>Percentual</th>
                   <th>{admin ? "Bônus" : "Meu bônus"}</th>
                   <th>Situação</th>

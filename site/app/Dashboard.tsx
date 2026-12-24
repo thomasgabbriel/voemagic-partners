@@ -108,24 +108,25 @@ function Medal({ place }: { place: number }) {
   );
 }
 
-function InfluencerCommissions({
-  leads,
+type RankingProps = { sales: Row[]; partners: Row[]; selected: string };
+
+function RankingTable({
+  sales,
   partners,
-}: {
-  leads: Row[];
-  partners: Row[];
-}) {
-  const [selected, select] = useState("");
-  const [month, setMonth] = useState("");
-  const sales = leads.filter(
-    (r) => isSale(r) && (!month || r.created_at.startsWith(month)),
-  );
+  selected,
+  bonus = false,
+}: RankingProps & { bonus?: boolean }) {
+  const totalLabel = bonus
+    ? "Total de Bônus Gerados"
+    : "Total de Comissões Geradas";
   const groups = new Map<string, { name: string; sales: Row[] }>();
-  for (const p of partners) groups.set(p.id, { name: p.name, sales: [] });
+  if (!bonus)
+    for (const p of partners) groups.set(p.id, { name: p.name, sales: [] });
+  const names = new Map(partners.map((p) => [p.id, p.name]));
   for (const sale of sales) {
     if (!groups.has(sale.partner))
       groups.set(sale.partner, {
-        name: "Influencer não identificado",
+        name: names.get(sale.partner) ?? "Influencer não identificado",
         sales: [],
       });
     groups.get(sale.partner)!.sales.push(sale);
@@ -145,10 +146,151 @@ function InfluencerCommissions({
     .filter((line) => !selected || line.id === selected);
   return (
     <>
+      <div className="commissionTotal">
+        {bonus ? "Total em bônus" : "Total em comissões"}
+        <b>{brl(sum(visible, "generated"))}</b>
+      </div>
+      {visible.length ? (
+        <div className="commissionList">
+          <div className="commissionHead">
+            <span>{bonus ? "Quem recebe" : "Influencer"}</span>
+            <span>Vendas</span>
+            <span>Valor Total de Venda</span>
+            <span>{totalLabel}</span>
+          </div>
+          {visible.map((line) => (
+            <div key={line.id} className="commissionLine">
+              <b className="rankName">
+                {line.generated > 0 && line.place <= medals.length && (
+                  <Medal place={line.place} />
+                )}
+                {line.name}
+              </b>
+              <span>
+                <small>Vendas</small>
+                {line.count}
+              </span>
+              <span>
+                <small>Valor Total de Venda</small>
+                {brl(line.salesValue)}
+              </span>
+              <b>
+                <small>{totalLabel}</small>
+                {brl(line.generated)}
+              </b>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p>
+          {bonus
+            ? "Nenhum bônus para os filtros selecionados."
+            : "Nenhum influencer cadastrado."}
+        </p>
+      )}
+    </>
+  );
+}
+
+function BonusRanking({
+  db,
+  sales,
+  partners,
+  selected,
+}: RankingProps & { db: SupabaseClient }) {
+  const [rewards, setRewards] =
+    useState<{ id: string; referrer: string; amount: number }[]>();
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    let active = true;
+    async function refresh() {
+      try {
+        const { data, error } = await db.rpc("network_data");
+        if (!active) return;
+        if (error || !Array.isArray(data?.items)) throw new Error();
+        setRewards(data.items);
+        setError(false);
+      } catch {
+        if (active) setError(true);
+      }
+    }
+    refresh();
+    const timer = setInterval(() => {
+      if (!document.hidden) refresh();
+    }, 12000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [db]);
+  if (error)
+    return (
+      <p role="alert">
+        Não foi possível carregar os bônus. Feche e abra o ranking para tentar
+        novamente.
+      </p>
+    );
+  if (!rewards) return <p role="status">Carregando bônus…</p>;
+  const confirmed = new Map(sales.map((s) => [s.id, s]));
+  // A rede fornece o nome do beneficiário histórico. Não inferir pelo vínculo atual.
+  const recipients = new Map<string, string | null>();
+  for (const p of partners)
+    recipients.set(p.name, recipients.has(p.name) ? null : p.id);
+  const bonusSales: Row[] = [];
+  let unresolved = false;
+  for (const reward of rewards) {
+    const sale = confirmed.get(reward.id);
+    if (!sale) continue;
+    const id = recipients.get(reward.referrer);
+    if (!id) {
+      unresolved = true;
+      continue;
+    }
+    bonusSales.push({
+      partner: id,
+      gross: sale.gross,
+      commission: reward.amount,
+    });
+  }
+  return (
+    <>
+      {unresolved && (
+        <p role="alert">
+          Há bônus sem beneficiário único. Eles ficaram fora do ranking. Confira
+          a Rede de influencers.
+        </p>
+      )}
+      <RankingTable
+        sales={bonusSales}
+        partners={partners}
+        selected={selected}
+        bonus
+      />
+    </>
+  );
+}
+
+function InfluencerCommissions({
+  db,
+  leads,
+  partners,
+}: {
+  db: SupabaseClient;
+  leads: Row[];
+  partners: Row[];
+}) {
+  const [selected, select] = useState("");
+  const [month, setMonth] = useState("");
+  const sales = leads.filter(
+    (r) => isSale(r) && (!month || r.created_at.startsWith(month)),
+  );
+  const [showBonuses, setShowBonuses] = useState(false);
+  return (
+    <>
       <h1>Comissões por influencer</h1>
       <p>
-        Ranking por comissão direta das vendas confirmadas. Os bônus de
-        indicação ficam na aba Rede de influencers.
+        Os dois rankings consideram as vendas confirmadas e os filtros
+        selecionados.
       </p>
       <div className="panel commissionReport">
         <div className="filters">
@@ -183,44 +325,25 @@ function InfluencerCommissions({
             </button>
           )}
         </div>
-        <div className="commissionTotal">
-          Total em comissões<b>{brl(sum(visible, "generated"))}</b>
-        </div>
-        {visible.length ? (
-          <div className="commissionList">
-            <div className="commissionHead">
-              <span>Influencer</span>
-              <span>Vendas</span>
-              <span>Valor Total de Venda</span>
-              <span>Total de Comissões Geradas</span>
-            </div>
-            {visible.map((line) => (
-              <div key={line.id} className="commissionLine">
-                <b className="rankName">
-                  {line.generated > 0 && line.place <= medals.length && (
-                    <Medal place={line.place} />
-                  )}
-                  {line.name}
-                </b>
-                <span>
-                  <small>Vendas</small>
-                  {line.count}
-                </span>
-                <span>
-                  <small>Valor Total de Venda</small>
-                  {brl(line.salesValue)}
-                </span>
-                <b>
-                  <small>Total de Comissões Geradas</small>
-                  {brl(line.generated)}
-                </b>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p>Nenhum influencer cadastrado.</p>
-        )}
+        <RankingTable sales={sales} partners={partners} selected={selected} />
       </div>
+      <details
+        className="panel commissionReport bonusRanking"
+        onToggle={(e) => setShowBonuses(e.currentTarget.open)}
+      >
+        <summary>
+          <ChevronRight aria-hidden="true" />
+          Ranking de bônus por indicação
+        </summary>
+        {showBonuses && (
+          <BonusRanking
+            db={db}
+            sales={sales}
+            partners={partners}
+            selected={selected}
+          />
+        )}
+      </details>
     </>
   );
 }
@@ -715,7 +838,7 @@ export default function Dashboard({
             }))}
           />
         ) : admin && view === "commissions" ? (
-          <InfluencerCommissions leads={all} partners={partners} />
+          <InfluencerCommissions db={db} leads={all} partners={partners} />
         ) : view === "network" && db && sheet ? (
           <Network
             key={sheet.me.id}
