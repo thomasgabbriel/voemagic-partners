@@ -135,14 +135,7 @@ function InfluencerCommissions({
     name: group.name,
     count: group.sales.length,
     generated: sum(group.sales, "commission"),
-    open: sum(
-      group.sales.filter((s) => !s.paid_on),
-      "commission",
-    ),
-    paid: sum(
-      group.sales.filter((s) => s.paid_on),
-      "paid_amount",
-    ),
+    salesValue: sum(group.sales, "gross"),
   })).sort(
     (a, b) =>
       b.generated - a.generated || a.name.localeCompare(b.name, "pt-BR"),
@@ -198,9 +191,8 @@ function InfluencerCommissions({
             <div className="commissionHead">
               <span>Influencer</span>
               <span>Vendas</span>
-              <span>Em aberto</span>
-              <span>Pagas</span>
-              <span>Total gerado</span>
+              <span>Valor Total de Venda</span>
+              <span>Total de Comissões Geradas</span>
             </div>
             {visible.map((line) => (
               <div key={line.id} className="commissionLine">
@@ -215,15 +207,11 @@ function InfluencerCommissions({
                   {line.count}
                 </span>
                 <span>
-                  <small>Em aberto</small>
-                  {brl(line.open)}
-                </span>
-                <span>
-                  <small>Pagas</small>
-                  {brl(line.paid)}
+                  <small>Valor Total de Venda</small>
+                  {brl(line.salesValue)}
                 </span>
                 <b>
-                  <small>Total gerado</small>
+                  <small>Total de Comissões Geradas</small>
                   {brl(line.generated)}
                 </b>
               </div>
