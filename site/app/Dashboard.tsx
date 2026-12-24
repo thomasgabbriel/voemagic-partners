@@ -336,7 +336,6 @@ export default function Dashboard({
   const [view, setView] = useState<"leads" | "commissions" | "network" | "crm">(
     "leads",
   );
-  const [leadUpdate, setLeadUpdate] = useState(0);
   const noteDraft = useRef<string | undefined>(undefined);
   const [memo, setMemo] = useState<string>(),
     [noteError, setNoteError] = useState(false),
@@ -569,7 +568,6 @@ export default function Dashboard({
       correct(false);
       say("Indicação excluída.");
       await refresh();
-      setLeadUpdate((n) => n + 1);
     } finally {
       lock(false);
     }
@@ -643,7 +641,6 @@ export default function Dashboard({
       filter("");
       say(edit?.id ? "Alteração salva." : "Indicação cadastrada.");
       const updated = await refresh();
-      setLeadUpdate((n) => n + 1);
       if (
         admin &&
         edit?.id &&
@@ -719,8 +716,6 @@ export default function Dashboard({
         {crmReady && admin && view === "crm" ? (
           <CRM
             db={db}
-            leadUpdate={leadUpdate}
-            onEditLead={(lead) => detail(lead)}
             onIssuersSaved={(updated) =>
               set((current) => ({
                 ...current,
