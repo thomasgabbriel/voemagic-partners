@@ -71,6 +71,96 @@ function profitCards(rows: Row[]) {
   ];
 }
 
+const sum = (list: Row[], key: string) =>
+  list.reduce((a, r) => a + Math.round(r[key] * 100), 0) / 100;
+
+function InfluencerCommissions({
+  sales,
+  partners,
+  selected,
+}: {
+  sales: Row[];
+  partners: Row[];
+  selected: string;
+}) {
+  const groups = new Map<string, { name: string; sales: Row[] }>();
+  for (const p of partners) {
+    if (!selected || selected === p.id)
+      groups.set(p.id, { name: p.name, sales: [] });
+  }
+  for (const sale of sales) {
+    if (!groups.has(sale.partner))
+      groups.set(sale.partner, {
+        name: "Influencer não identificado",
+        sales: [],
+      });
+    groups.get(sale.partner)!.sales.push(sale);
+  }
+  const lines = Array.from(groups, ([id, group]) => ({
+    id,
+    name: group.name,
+    count: group.sales.length,
+    generated: sum(group.sales, "commission"),
+    open: sum(
+      group.sales.filter((s) => !s.paid_on),
+      "commission",
+    ),
+    paid: sum(
+      group.sales.filter((s) => s.paid_on),
+      "paid_amount",
+    ),
+  })).sort(
+    (a, b) =>
+      b.generated - a.generated || a.name.localeCompare(b.name, "pt-BR"),
+  );
+  return (
+    <details className="commissionReport">
+      <summary>
+        <ChevronRight size={18} aria-hidden="true" />
+        Comissões por influencer<b>{brl(sum(sales, "commission"))}</b>
+      </summary>
+      <p>
+        Comissões diretas das vendas confirmadas nos filtros acima. Bônus de
+        indicação ficam na aba Rede.
+      </p>
+      {lines.length ? (
+        <div className="commissionList">
+          <div className="commissionHead">
+            <span>Influencer</span>
+            <span>Vendas</span>
+            <span>Em aberto</span>
+            <span>Pagas</span>
+            <span>Total gerado</span>
+          </div>
+          {lines.map((line) => (
+            <div key={line.id} className="commissionLine">
+              <b>{line.name}</b>
+              <span>
+                <small>Vendas</small>
+                {line.count}
+              </span>
+              <span>
+                <small>Em aberto</small>
+                {brl(line.open)}
+              </span>
+              <span>
+                <small>Pagas</small>
+                {brl(line.paid)}
+              </span>
+              <b>
+                <small>Total gerado</small>
+                {brl(line.generated)}
+              </b>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p>Nenhum influencer cadastrado.</p>
+      )}
+    </details>
+  );
+}
+
 function AmountCells({ row, admin }: { row: Row; admin: boolean }) {
   const { value, cost, profit } = sheetAmounts(row, admin);
   return (
@@ -316,8 +406,6 @@ export default function Dashboard({
         .toLowerCase()
         .includes(q.toLowerCase()),
   );
-  const sum = (list: Row[], key: string) =>
-    list.reduce((a, r) => a + Math.round(r[key] * 100), 0) / 100;
   const sales = rows.filter(isSale);
   const columns = [
     "Cadastro",
@@ -675,6 +763,13 @@ export default function Dashboard({
                       CSV
                     </button>
                   </div>
+                  {admin && (
+                    <InfluencerCommissions
+                      sales={sales}
+                      partners={partners}
+                      selected={partner}
+                    />
+                  )}
                   <div className="scroll">
                     <table className={admin ? "adminSheet" : "partnerSheet"}>
                       <thead>

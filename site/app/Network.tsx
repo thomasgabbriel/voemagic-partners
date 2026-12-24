@@ -396,7 +396,11 @@ export default function Network({
                   )}
                   <th>Bônus por indicação</th>
                   <th>Vendas com bônus</th>
-                  <th>Comissões geradas</th>
+                  <th>
+                    {admin
+                      ? "Comissões nas vendas com bônus"
+                      : "Comissões geradas"}
+                  </th>
                   <th>Bônus gerados</th>
                   {admin && (
                     <>
