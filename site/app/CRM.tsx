@@ -281,12 +281,14 @@ export default function CRM({
   db,
   onIssuersSaved,
   onEditLead,
+  leadUpdate,
   leads,
 }: {
   db: SupabaseClient;
   leads: Lead[];
   onIssuersSaved: (updated: Lead) => void;
   onEditLead: (lead: Lead) => void;
+  leadUpdate: number;
 }) {
   const [data, setData] = useState<Result>(),
     [error, fail] = useState(""),
@@ -403,6 +405,7 @@ export default function CRM({
     reveal.current = null;
   }, [data, board]);
   const dialog = useRef<HTMLDialogElement>(null);
+  const [taskGroup, setTaskGroup] = useState<string>();
   useEffect(() => {
     let active = true,
       fetching = false;
@@ -437,14 +440,16 @@ export default function CRM({
       clearInterval(timer);
       window.removeEventListener("focus", load);
     };
-  }, [db, reload]);
+  }, [db, reload, leadUpdate]);
   useEffect(() => {
-    if (draft && !dialog.current?.open) dialog.current?.showModal();
-  }, [draft]);
+    if ((draft || taskGroup) && !dialog.current?.open)
+      dialog.current?.showModal();
+  }, [draft, taskGroup]);
   const [rows, setRows] = useState([0]);
   const nextRow = useRef(1);
   const [changed, setChanged] = useState(false);
   function edit(t?: Task, lead?: Lead) {
+    setTaskGroup(undefined);
     setChanged(false);
     setRows([0]);
     say("");
@@ -501,6 +506,7 @@ export default function CRM({
   function close() {
     cancelIssuers();
     dialog.current?.close();
+    setTaskGroup(undefined);
     setDraft(undefined);
     fail("");
   }
@@ -646,18 +652,30 @@ export default function CRM({
               {done}/{group.length} concluídas
             </span>
           )}
-          {lead && (
-            <button
-              type="button"
-              className="cardEditLead"
-              title="Editar lead"
-              aria-label={"Editar lead de " + lead.customer}
-              disabled={busy}
-              onClick={() => onEditLead(lead)}
-            >
-              <Pencil />
-            </button>
-          )}
+          <button
+            type="button"
+            className="cardEditLead"
+            title={
+              lead
+                ? "Editar lead"
+                : group.length > 1
+                  ? "Escolher tarefa"
+                  : "Editar tarefa"
+            }
+            aria-label={
+              lead
+                ? "Editar lead de " + lead.customer
+                : "Editar cartão de " + t.customer
+            }
+            disabled={busy}
+            onClick={() => {
+              if (lead) onEditLead(lead);
+              else if (group.length > 1) setTaskGroup(groupKey(t));
+              else edit(group[0]);
+            }}
+          >
+            <Pencil />
+          </button>
         </div>
         {lead && (
           <div className="groupContact ownerLine">
@@ -1099,6 +1117,31 @@ export default function CRM({
           if (!busy) issuers ? cancelIssuers() : close();
         }}
       >
+        {taskGroup && (
+          <div className="taskPicker">
+            <div className="bar">
+              <h2 id="crmTitle">Escolha a tarefa para editar</h2>
+              <button type="button" aria-label="Fechar" onClick={close}>
+                <X />
+              </button>
+            </div>
+            {(groups.get(taskGroup) ?? []).map((item) => (
+              <button key={item.id} type="button" onClick={() => edit(item)}>
+                <Pencil />
+                {shortNames[item.kind]} ·{" "}
+                {new Date(item.reminder).toLocaleString("pt-BR", {
+                  timeZone: "America/Sao_Paulo",
+                  dateStyle: "short",
+                  timeStyle: "short",
+                })}{" "}
+                (Brasília)
+              </button>
+            ))}
+            {!groups.has(taskGroup) && (
+              <p>Este cartão foi atualizado. Reabra-o para continuar.</p>
+            )}
+          </div>
+        )}
         {draft && (
           <form
             onChange={() => setChanged(true)}

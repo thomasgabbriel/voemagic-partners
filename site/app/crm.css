@@ -746,3 +746,12 @@
   width: 16px;
   height: 16px;
 }
+.taskPicker {
+  padding: 18px;
+  display: grid;
+  gap: 12px;
+}
+.taskPicker > button {
+  justify-content: flex-start;
+  text-align: left;
+}
