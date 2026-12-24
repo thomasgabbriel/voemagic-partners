@@ -885,38 +885,35 @@ th.editTitle {
 }
 
 .commissionReport {
-  margin: 0 18px 18px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  margin-top: 20px;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
-.commissionReport summary {
+.commissionReport label {
   display: flex;
   align-items: center;
   gap: 8px;
-  cursor: pointer;
+}
+.commissionTotal {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   background: #edf6f2;
-  padding: 13px 15px;
-  border-radius: inherit;
+  padding: 13px 16px;
   font-weight: 600;
 }
-.commissionReport summary::-webkit-details-marker {
-  display: none;
+.rankName {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
-.commissionReport summary b {
-  margin-left: auto;
-  white-space: nowrap;
-}
-.commissionReport[open] svg {
-  transform: rotate(90deg);
-}
-.commissionReport p {
-  padding: 12px 16px;
-  font-size: 12px;
+.rankName svg {
+  width: 23px;
+  height: 27px;
+  flex: none;
 }
 .commissionList {
-  max-height: min(40vh, 350px);
+  max-height: 62vh;
   overflow: auto;
 }
 .commissionHead,
@@ -944,19 +941,27 @@ th.editTitle {
   text-align: left;
 }
 @media (max-width: 820px) {
+  .adminViews {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  .adminViews button {
+    justify-content: center;
+  }
   .commissionReport {
-    margin: 0 10px 12px;
     font-size: 12px;
   }
-  .commissionReport summary {
-    padding: 10px;
-    gap: 4px;
+  .commissionReport label {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
   }
-  .commissionReport summary svg {
-    flex: none;
+  .commissionReport .filters select {
+    flex-basis: 100%;
   }
-  .commissionReport p {
-    padding: 10px;
+  .commissionTotal {
+    padding: 12px;
   }
   .commissionHead {
     display: none;
@@ -973,5 +978,13 @@ th.editTitle {
     display: block;
     font-weight: 400;
     font-size: 11px;
+  }
+}
+@media (min-width: 821px) {
+  .commissionReport label {
+    white-space: nowrap;
+  }
+  .commissionReport input {
+    width: auto;
   }
 }

@@ -74,20 +74,54 @@ function profitCards(rows: Row[]) {
 const sum = (list: Row[], key: string) =>
   list.reduce((a, r) => a + Math.round(r[key] * 100), 0) / 100;
 
+const medals = [
+  ["ouro", "#ffdc68", "#a96a06"],
+  ["prata", "#e1e8ef", "#687985"],
+  ["bronze", "#efa36e", "#94471b"],
+];
+
+function Medal({ place }: { place: number }) {
+  const [name, fill, stroke] = medals[place - 1];
+  return (
+    <svg
+      role="img"
+      aria-label={place + "º lugar, " + name}
+      width="26"
+      height="30"
+      viewBox="0 0 26 30"
+    >
+      <path d="M2 1h8l6 12H8z" fill="#287b84" />
+      <path d="M24 1h-8l-6 12h8z" fill="#124c53" />
+      <circle cx="13" cy="18" r="10.5" fill={fill} stroke={stroke} />
+      <circle cx="13" cy="18" r="8" fill="none" stroke={stroke} opacity=".55" />
+      <text
+        x="13"
+        y="22"
+        textAnchor="middle"
+        fontSize="11"
+        fontWeight="700"
+        fill="#21353a"
+      >
+        {place}
+      </text>
+    </svg>
+  );
+}
+
 function InfluencerCommissions({
-  sales,
+  leads,
   partners,
-  selected,
 }: {
-  sales: Row[];
+  leads: Row[];
   partners: Row[];
-  selected: string;
 }) {
+  const [selected, select] = useState("");
+  const [month, setMonth] = useState("");
+  const sales = leads.filter(
+    (r) => isSale(r) && (!month || r.created_at.startsWith(month)),
+  );
   const groups = new Map<string, { name: string; sales: Row[] }>();
-  for (const p of partners) {
-    if (!selected || selected === p.id)
-      groups.set(p.id, { name: p.name, sales: [] });
-  }
+  for (const p of partners) groups.set(p.id, { name: p.name, sales: [] });
   for (const sale of sales) {
     if (!groups.has(sale.partner))
       groups.set(sale.partner, {
@@ -113,51 +147,93 @@ function InfluencerCommissions({
     (a, b) =>
       b.generated - a.generated || a.name.localeCompare(b.name, "pt-BR"),
   );
+  const visible = lines
+    .map((line, index) => ({ ...line, place: index + 1 }))
+    .filter((line) => !selected || line.id === selected);
   return (
-    <details className="commissionReport">
-      <summary>
-        <ChevronRight size={18} aria-hidden="true" />
-        Comissões por influencer<b>{brl(sum(sales, "commission"))}</b>
-      </summary>
+    <>
+      <h1>Comissões por influencer</h1>
       <p>
-        Comissões diretas das vendas confirmadas nos filtros acima. Bônus de
-        indicação ficam na aba Rede.
+        Ranking por comissão direta das vendas confirmadas. Os bônus de
+        indicação ficam na aba Rede de influencers.
       </p>
-      {lines.length ? (
-        <div className="commissionList">
-          <div className="commissionHead">
-            <span>Influencer</span>
-            <span>Vendas</span>
-            <span>Em aberto</span>
-            <span>Pagas</span>
-            <span>Total gerado</span>
-          </div>
-          {lines.map((line) => (
-            <div key={line.id} className="commissionLine">
-              <b>{line.name}</b>
-              <span>
-                <small>Vendas</small>
-                {line.count}
-              </span>
-              <span>
-                <small>Em aberto</small>
-                {brl(line.open)}
-              </span>
-              <span>
-                <small>Pagas</small>
-                {brl(line.paid)}
-              </span>
-              <b>
-                <small>Total gerado</small>
-                {brl(line.generated)}
-              </b>
-            </div>
-          ))}
+      <div className="panel commissionReport">
+        <div className="filters">
+          <select
+            aria-label="Influencer"
+            value={selected}
+            onChange={(e) => select(e.target.value)}
+          >
+            <option value="">Todos os influencers</option>
+            {partners.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          <label>
+            Mês de cadastro do lead
+            <input
+              type="month"
+              value={month}
+              onChange={(e) => setMonth(e.target.value)}
+            />
+          </label>
+          {(selected || month) && (
+            <button
+              onClick={() => {
+                select("");
+                setMonth("");
+              }}
+            >
+              Limpar filtros
+            </button>
+          )}
         </div>
-      ) : (
-        <p>Nenhum influencer cadastrado.</p>
-      )}
-    </details>
+        <div className="commissionTotal">
+          Total em comissões<b>{brl(sum(visible, "generated"))}</b>
+        </div>
+        {visible.length ? (
+          <div className="commissionList">
+            <div className="commissionHead">
+              <span>Influencer</span>
+              <span>Vendas</span>
+              <span>Em aberto</span>
+              <span>Pagas</span>
+              <span>Total gerado</span>
+            </div>
+            {visible.map((line) => (
+              <div key={line.id} className="commissionLine">
+                <b className="rankName">
+                  {line.generated > 0 && line.place <= medals.length && (
+                    <Medal place={line.place} />
+                  )}
+                  {line.name}
+                </b>
+                <span>
+                  <small>Vendas</small>
+                  {line.count}
+                </span>
+                <span>
+                  <small>Em aberto</small>
+                  {brl(line.open)}
+                </span>
+                <span>
+                  <small>Pagas</small>
+                  {brl(line.paid)}
+                </span>
+                <b>
+                  <small>Total gerado</small>
+                  {brl(line.generated)}
+                </b>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p>Nenhum influencer cadastrado.</p>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -269,7 +345,9 @@ export default function Dashboard({
   logout: () => void;
   onBlocked: () => void;
 }) {
-  const [view, setView] = useState<"leads" | "network" | "crm">("leads");
+  const [view, setView] = useState<"leads" | "commissions" | "network" | "crm">(
+    "leads",
+  );
   const noteDraft = useRef<string | undefined>(undefined);
   const [memo, setMemo] = useState<string>(),
     [noteError, setNoteError] = useState(false),
@@ -608,13 +686,21 @@ export default function Dashboard({
       </header>
       <main>
         {sheet && (
-          <nav className="views">
+          <nav className={admin ? "views adminViews" : "views"}>
             <button
               aria-pressed={view === "leads"}
               onClick={() => setView("leads")}
             >
               Leads e vendas
             </button>
+            {admin && (
+              <button
+                aria-pressed={view === "commissions"}
+                onClick={() => setView("commissions")}
+              >
+                Comissões por influencer
+              </button>
+            )}
             <button
               aria-pressed={view === "network"}
               onClick={() => setView("network")}
@@ -640,6 +726,8 @@ export default function Dashboard({
               confirmed: leadState(l.status) === "won",
             }))}
           />
+        ) : admin && view === "commissions" ? (
+          <InfluencerCommissions leads={all} partners={partners} />
         ) : view === "network" && db && sheet ? (
           <Network
             key={sheet.me.id}
@@ -763,13 +851,6 @@ export default function Dashboard({
                       CSV
                     </button>
                   </div>
-                  {admin && (
-                    <InfluencerCommissions
-                      sales={sales}
-                      partners={partners}
-                      selected={partner}
-                    />
-                  )}
                   <div className="scroll">
                     <table className={admin ? "adminSheet" : "partnerSheet"}>
                       <thead>
