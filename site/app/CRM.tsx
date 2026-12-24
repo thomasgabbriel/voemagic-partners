@@ -109,13 +109,15 @@ function offsetLabel(minutes: number) {
 function Flight({
   lead,
   showIssuers = false,
+  children,
 }: {
   lead?: Lead;
   showIssuers?: boolean;
+  children?: React.ReactNode;
 }) {
   if (!lead) return null;
   const issuers = showIssuers && (lead.ticket_issuer || lead.return_issuer);
-  if (!lead.flight_time && !issuers) return null;
+  if (!lead.flight_time && !issuers && !children) return null;
   return (
     <div className="flightLabel">
       {lead.flight_time && (
@@ -141,6 +143,7 @@ function Flight({
           )}
         </div>
       )}
+      {children}
     </div>
   );
 }
@@ -276,10 +279,12 @@ function Reminder({
 }
 export default function CRM({
   db,
+  onIssuersSaved,
   leads,
 }: {
   db: SupabaseClient;
   leads: Lead[];
+  onIssuersSaved: (updated: Lead) => void;
 }) {
   const [data, setData] = useState<Result>(),
     [error, fail] = useState(""),
@@ -454,7 +459,45 @@ export default function CRM({
           },
     );
   }
+  const [issuers, setIssuers] = useState<{
+    id: string;
+    revision: number;
+    ticket_issuer: string;
+    return_issuer: string;
+  }>();
+  const [issuerError, setIssuerError] = useState("");
+  function cancelIssuers() {
+    setIssuers(undefined);
+    setIssuerError("");
+  }
+  async function saveIssuers() {
+    if (!issuers || busy) return;
+    lock(true);
+    setIssuerError("");
+    try {
+      const { data, error } = await db
+        .rpc("crm_update_issuers", { d: issuers })
+        .abortSignal(AbortSignal.timeout(15000));
+      if (error || !data) {
+        setIssuerError(
+          error?.code === "P0001"
+            ? error.message
+            : "Não foi possível confirmar a alteração. Confira os emissores antes de tentar novamente.",
+        );
+        return;
+      }
+      onIssuersSaved(data);
+      cancelIssuers();
+    } catch {
+      setIssuerError(
+        "Sem confirmação do servidor. Confira a venda antes de tentar novamente.",
+      );
+    } finally {
+      lock(false);
+    }
+  }
   function close() {
+    cancelIssuers();
     dialog.current?.close();
     setDraft(undefined);
     fail("");
@@ -1039,7 +1082,7 @@ export default function CRM({
         aria-labelledby="crmTitle"
         onCancel={(e) => {
           e.preventDefault();
-          if (!busy) close();
+          if (!busy) issuers ? cancelIssuers() : close();
         }}
       >
         {draft && (
@@ -1047,6 +1090,7 @@ export default function CRM({
             onChange={() => setChanged(true)}
             onSubmit={(e) => {
               e.preventDefault();
+              if (issuers || busy) return;
               const form = new FormData(e.currentTarget);
               if (rows.length === 1) {
                 change(
@@ -1105,7 +1149,7 @@ export default function CRM({
                       <button
                         type="button"
                         key={c.id}
-                        disabled={busy || changed}
+                        disabled={busy || changed || !!issuers}
                         onClick={() => change(c.id, draft)}
                       >
                         {c.id === "complete"
@@ -1117,7 +1161,7 @@ export default function CRM({
                     ))}
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={busy || !!issuers}
                     onClick={() => change("delete", draft)}
                   >
                     <Trash2 />
@@ -1133,6 +1177,7 @@ export default function CRM({
               Vincular a um lead (opcional)
               <select
                 name="lead"
+                disabled={!!issuers}
                 value={draft.lead || ""}
                 onChange={(e) => {
                   const lead = leads.find((l) => l.id === e.target.value);
@@ -1154,7 +1199,89 @@ export default function CRM({
                 ))}
               </select>
             </label>
-            <Flight lead={selectedLead} showIssuers />
+            <Flight lead={selectedLead} showIssuers={!issuers}>
+              {selectedLead?.confirmed &&
+                "ticket_issuer" in selectedLead &&
+                (issuers ? (
+                  <div
+                    className="issuerEdit"
+                    onChange={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => {
+                      if (
+                        e.key === "Enter" &&
+                        e.target instanceof HTMLInputElement
+                      ) {
+                        e.preventDefault();
+                        void saveIssuers();
+                      }
+                    }}
+                  >
+                    <label>
+                      Emissor
+                      <input
+                        disabled={busy}
+                        maxLength={150}
+                        value={issuers.ticket_issuer}
+                        onChange={(e) =>
+                          setIssuers({
+                            ...issuers,
+                            ticket_issuer: e.target.value,
+                          })
+                        }
+                      />
+                    </label>
+                    <label>
+                      Emissor Volta Cancelada
+                      <input
+                        disabled={busy}
+                        maxLength={150}
+                        value={issuers.return_issuer}
+                        onChange={(e) =>
+                          setIssuers({
+                            ...issuers,
+                            return_issuer: e.target.value,
+                          })
+                        }
+                      />
+                    </label>
+                    {issuerError && <p role="alert">{issuerError}</p>}
+                    <div className="issuerActions">
+                      <button
+                        type="button"
+                        className="primary"
+                        disabled={busy}
+                        onClick={saveIssuers}
+                      >
+                        {busy ? "Salvando…" : "Salvar emissores"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={cancelIssuers}
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="editIssuers"
+                    disabled={busy}
+                    onClick={() =>
+                      setIssuers({
+                        id: selectedLead.id,
+                        revision: selectedLead.revision,
+                        ticket_issuer: selectedLead.ticket_issuer ?? "",
+                        return_issuer: selectedLead.return_issuer ?? "",
+                      })
+                    }
+                  >
+                    <Pencil />
+                    Editar emissores
+                  </button>
+                ))}
+            </Flight>
             <div className="fields">
               <label>
                 Nome do cliente
@@ -1254,7 +1381,7 @@ export default function CRM({
                 : "A agenda compartilhada recebe nome, tipo e horário. A sincronização pode levar alguns minutos."}
             </p>
             {error && <p role="alert">{error}</p>}
-            <button disabled={busy} className="primary">
+            <button disabled={busy || !!issuers} className="primary">
               {busy
                 ? "Salvando…"
                 : rows.length > 1

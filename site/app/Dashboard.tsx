@@ -716,6 +716,16 @@ export default function Dashboard({
         {crmReady && admin && view === "crm" ? (
           <CRM
             db={db}
+            onIssuersSaved={(updated) =>
+              set((current) => ({
+                ...current,
+                rows: current.rows.map((row: Row) =>
+                  row.id === updated.id && row.revision < updated.revision
+                    ? { ...row, ...updated }
+                    : row,
+                ),
+              }))
+            }
             leads={all.map((l) => ({
               ...l,
               influencer: owner(l.partner),

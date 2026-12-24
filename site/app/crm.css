@@ -677,11 +677,50 @@
   background: white;
   padding: 8px 0;
 }
+.crm dialog .flightLabel {
+  font-size: clamp(14px, 2vw, 15px);
+  font-weight: 600;
+  padding: 12px 14px;
+  line-height: 1.5;
+  text-wrap: balance;
+}
+.crm dialog .flightLabel svg {
+  width: 1.2em;
+  height: 1.2em;
+  vertical-align: middle;
+}
+.crm dialog .flightLabel .esTime {
+  font-size: 14px;
+  margin-top: 2px;
+}
 .flightIssuers {
+  display: grid;
+  gap: 4px;
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 .esTime + .flightIssuers {
-  margin-top: 6px;
-  padding-top: 6px;
+  margin-top: 9px;
+  padding-top: 9px;
   border-top: 1px solid #124c5326;
+}
+.crm .editIssuers,
+.crm .issuerActions button {
+  padding: 7px 10px;
+  font-size: 12px;
+  gap: 6px;
+  margin: 0;
+  width: auto;
+}
+.crm .issuerActions,
+.crm .editIssuers {
+  margin-top: 10px;
+}
+.issuerActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.issuerEdit label {
+  margin-top: 8px;
 }
