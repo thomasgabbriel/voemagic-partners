@@ -1,4 +1,5 @@
 "use client";
+import { Currency, useMoney, useCurrencyChoice } from "./Currency";
 import CRM from "./CRM";
 import Network from "./Network";
 import FinancialFields, { decimalValue } from "./FinancialFields";
@@ -19,8 +20,6 @@ import {
 type Row = Record<string, any>;
 const canPartnerEdit = (row?: Row) =>
   row?.editable && ["Pendente", "Validada"].includes(row.status);
-const brl = (n: number) =>
-  n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const isSale = (row: Row) => leadState(row.status) === "won";
 
 // O perfil do influencer recebe apenas os valores da cotação.
@@ -48,15 +47,16 @@ function netProfitForCsv(row: Row) {
 }
 
 function NetProfitCell({ row }: { row: Row }) {
+  const { format: money } = useMoney();
   const cents = netProfitCents(row);
   return (
     <td title="Lucro bruto menos comissão">
-      {cents == null ? "—" : brl(cents / 100)}
+      {cents == null ? "—" : money(cents / 100)}
     </td>
   );
 }
 
-function profitCards(rows: Row[]) {
+function profitCards(rows: Row[], money: (n: number) => string) {
   let grossCents = 0;
   let netCents = 0;
   for (const row of rows) {
@@ -66,8 +66,12 @@ function profitCards(rows: Row[]) {
     netCents += netProfitCents(row, profit) ?? 0;
   }
   return [
-    ["Lucro bruto total", brl(grossCents / 100), "(sem descontar a comissão)"],
-    ["Lucro líquido total", brl(netCents / 100)],
+    [
+      "Lucro bruto total",
+      money(grossCents / 100),
+      "(sem descontar a comissão)",
+    ],
+    ["Lucro líquido total", money(netCents / 100)],
   ];
 }
 
@@ -115,6 +119,7 @@ function InfluencerCommissions({
   leads: Row[];
   partners: Row[];
 }) {
+  const { format: money } = useMoney();
   const [selected, select] = useState("");
   const [month, setMonth] = useState("");
   const sales = leads.filter(
@@ -184,7 +189,7 @@ function InfluencerCommissions({
           )}
         </div>
         <div className="commissionTotal">
-          Total em comissões<b>{brl(sum(visible, "generated"))}</b>
+          Total em comissões<b>{money(sum(visible, "generated"))}</b>
         </div>
         {visible.length ? (
           <div className="commissionList">
@@ -208,11 +213,11 @@ function InfluencerCommissions({
                 </span>
                 <span>
                   <small>Valor Total de Venda</small>
-                  {brl(line.salesValue)}
+                  {money(line.salesValue)}
                 </span>
                 <b>
                   <small>Total de Comissões Geradas</small>
-                  {brl(line.generated)}
+                  {money(line.generated)}
                 </b>
               </div>
             ))}
@@ -226,11 +231,12 @@ function InfluencerCommissions({
 }
 
 function AmountCells({ row, admin }: { row: Row; admin: boolean }) {
+  const { format: money } = useMoney();
   const { value, cost, profit } = sheetAmounts(row, admin);
   return (
     <>
-      <td>{value == null ? "—" : brl(value)}</td>
-      <td>{cost == null ? "—" : brl(cost)}</td>
+      <td>{value == null ? "—" : money(value)}</td>
+      <td>{cost == null ? "—" : money(cost)}</td>
       <td
         title={
           admin
@@ -238,7 +244,7 @@ function AmountCells({ row, admin }: { row: Row; admin: boolean }) {
             : "Valor cotação menos valor custo"
         }
       >
-        {profit == null ? "—" : brl(profit)}
+        {profit == null ? "—" : money(profit)}
       </td>
     </>
   );
@@ -333,6 +339,8 @@ export default function Dashboard({
   logout: () => void;
   onBlocked: () => void;
 }) {
+  const currency = useCurrencyChoice(initial.me.id);
+  const { format: money, payment, csvAmount, inEuros } = currency.money;
   const [view, setView] = useState<"leads" | "commissions" | "network" | "crm">(
     "leads",
   );
@@ -494,6 +502,11 @@ export default function Dashboard({
     "Pagamento",
   ];
   function csv() {
+    const headings = inEuros
+      ? columns.map((c) =>
+          /^(Valor |Custo |Lucro |Comissão)/.test(c) ? c + " (EUR)" : c,
+        )
+      : columns;
     const values = rows.map((r) => [
       date(r.created_at),
       r.customer,
@@ -506,15 +519,21 @@ export default function Dashboard({
       leadLabels[leadState(r.status)],
       ...(admin
         ? sales.includes(r)
-          ? [r.gross, r.cost, sheetAmounts(r, true).profit?.toFixed(2)]
+          ? [
+              csvAmount(r.gross),
+              csvAmount(r.cost),
+              csvAmount(sheetAmounts(r, true).profit?.toFixed(2)),
+            ]
           : ["", "", ""]
         : []),
       r.rate,
-      r.quote,
-      r.quote_cost,
-      admin ? netProfitForCsv(r) : sheetAmounts(r, false).profit?.toFixed(2),
-      r.estimated_commission,
-      isSale(r) ? r.commission : "",
+      csvAmount(r.quote),
+      csvAmount(r.quote_cost),
+      admin
+        ? csvAmount(netProfitForCsv(r))
+        : csvAmount(sheetAmounts(r, false).profit?.toFixed(2)),
+      csvAmount(r.estimated_commission),
+      isSale(r) ? csvAmount(r.commission) : "",
       date(r.paid_on),
     ]);
     const safe = (v: any) => {
@@ -527,14 +546,14 @@ export default function Dashboard({
       new Blob(
         [
           "\ufeff" +
-            [columns, ...values]
+            [headings, ...values]
               .map((line) => line.map(safe).join(";"))
               .join("\r\n"),
         ],
         { type: "text/csv;charset=utf-8" },
       ),
     );
-    a.download = "VoeMagic.csv";
+    a.download = inEuros ? "VoeMagic-EUR.csv" : "VoeMagic.csv";
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
@@ -670,16 +689,18 @@ export default function Dashboard({
     say("");
   };
   return (
-    <>
+    <Currency.Provider value={currency.money}>
       <header>
         <div className="brand">
           VoeMagic <span>Partners</span>
         </div>
+        {currency.selector}
         <span className="account">{sheet.me.name}</span>
         <button disabled={busy} onClick={logout}>
           Sair
         </button>
       </header>
+      {currency.info}
       <main>
         {sheet && (
           <nav className={admin ? "views adminViews" : "views"}>
@@ -768,10 +789,13 @@ export default function Dashboard({
                 <section className={admin ? "adminTotals" : undefined}>
                   {[
                     ["Indicações", rows.length],
-                    ["Vendas", admin ? brl(sum(sales, "gross")) : sales.length],
+                    [
+                      "Vendas",
+                      admin ? money(sum(sales, "gross")) : sales.length,
+                    ],
                     [
                       "Comissões em aberto",
-                      brl(
+                      money(
                         sum(
                           sales.filter((r) => !r.paid_on),
                           "commission",
@@ -780,14 +804,14 @@ export default function Dashboard({
                     ],
                     [
                       "Comissões pagas",
-                      brl(
+                      money(
                         sum(
                           sales.filter((r) => r.paid_on),
                           "paid_amount",
                         ),
                       ),
                     ],
-                    ...(admin ? profitCards(sales) : []),
+                    ...(admin ? profitCards(sales, money) : []),
                   ].map(([label, v, note]) => (
                     <article key={label}>
                       {label}
@@ -909,7 +933,7 @@ export default function Dashboard({
                               <b>
                                 {sheetCommission(r) == null
                                   ? "—"
-                                  : brl(sheetCommission(r))}
+                                  : money(sheetCommission(r))}
                               </b>
                               {!isSale(r) && r.estimated_commission != null && (
                                 <small className="estimate">Estimada</small>
@@ -1097,9 +1121,9 @@ export default function Dashboard({
                     {owner(edit.partner)} · <StatusBadge status={edit.status} />{" "}
                     {edit.rate != null && <>· {edit.rate}% </>}·{" "}
                     {!isSale(edit) && edit.estimated_commission != null
-                      ? "Estimada " + brl(edit.estimated_commission)
+                      ? "Estimada " + money(edit.estimated_commission)
                       : leadState(edit.status) === "won"
-                        ? brl(edit.commission)
+                        ? money(edit.commission)
                         : "—"}
                   </p>
                   {admin && (
@@ -1123,13 +1147,13 @@ export default function Dashboard({
                     </>
                   )}
                   <p>
-                    Valor cotação {edit.quote == null ? "—" : brl(edit.quote)} ·
-                    Custo cotado{" "}
-                    {edit.quote_cost == null ? "—" : brl(edit.quote_cost)}
+                    Valor cotação {edit.quote == null ? "—" : money(edit.quote)}{" "}
+                    · Custo cotado{" "}
+                    {edit.quote_cost == null ? "—" : money(edit.quote_cost)}
                   </p>
                   {edit.paid_on && (
                     <p>
-                      Comissão paga · PIX de {brl(edit.paid_amount)} em{" "}
+                      Comissão paga · PIX de {payment(edit.paid_amount)} em{" "}
                       {date(edit.paid_on)} {edit.reference}
                     </p>
                   )}
@@ -1142,7 +1166,7 @@ export default function Dashboard({
                     {stage === "Paga" ? (
                       <>
                         <p>
-                          Registre o PIX de {brl(edit.commission)} para{" "}
+                          Registre o PIX de {payment(edit.commission)} para{" "}
                           {owner(edit.partner)} somente após a transferência.
                         </p>
                         <div className="fields">
@@ -1158,7 +1182,7 @@ export default function Dashboard({
                       </>
                     ) : (
                       <p>
-                        Aprovar comissão de {brl(edit.commission)} para{" "}
+                        Aprovar comissão de {payment(edit.commission)} para{" "}
                         {owner(edit.partner)}?
                       </p>
                     )}
@@ -1174,7 +1198,7 @@ export default function Dashboard({
                             {edit.status === "Vendida"
                               ? "em aberto"
                               : "aprovada"}{" "}
-                            · <b>{brl(edit.commission)}</b>
+                            · <b>{money(edit.commission)}</b>
                             {dirty && (
                               <small>Salve as alterações para continuar.</small>
                             )}
@@ -1280,7 +1304,7 @@ export default function Dashboard({
                     )}
                     {edit.paid_on && (
                       <p className="hint">
-                        O pagamento de {brl(edit.paid_amount)} permanece
+                        O pagamento de {payment(edit.paid_amount)} permanece
                         registrado. Diferenças precisam de conferência.
                       </p>
                     )}
@@ -1376,6 +1400,6 @@ export default function Dashboard({
           </form>
         </div>
       )}
-    </>
+    </Currency.Provider>
   );
 }

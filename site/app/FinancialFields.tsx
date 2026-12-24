@@ -1,3 +1,4 @@
+import { useMoney } from "./Currency";
 import { useState } from "react";
 
 // Prévia em centavos e centésimos de percentual, com o mesmo arredondamento do banco.
@@ -73,6 +74,7 @@ export default function FinancialFields({
   lead: Record<string, any>;
   quote: boolean;
 }) {
+  const { format, inEuros } = useMoney();
   const [price, setPrice] = useState(
     String((quote ? lead.quote : lead.gross || lead.quote) ?? ""),
   );
@@ -101,6 +103,9 @@ export default function FinancialFields({
             value={price}
             onChange={setPrice}
           />
+          {inEuros && amount !== null && (
+            <small>≈ {format(Number(amount) / 100)}</small>
+          )}
         </label>
         <label>
           Valor de custo (R$)
@@ -110,6 +115,9 @@ export default function FinancialFields({
             onChange={setCost}
             allowZero
           />
+          {inEuros && expenses !== null && (
+            <small>≈ {format(Number(expenses) / 100)}</small>
+          )}
         </label>
         <label>
           Comissão sobre o lucro (%)
@@ -127,12 +135,13 @@ export default function FinancialFields({
         <label>
           Valor da comissão{quote ? " estimada" : ""}
           <output aria-live="polite">
-            {reward === null ? "—" : money(reward)}
+            {reward === null ? "—" : format(Number(reward) / 100)}
           </output>
         </label>
       </div>
       <p className="profit">
-        Lucro antes da comissão · {profit === null ? "—" : money(profit)}
+        Lucro antes da comissão ·{" "}
+        {profit === null ? "—" : format(Number(profit) / 100)}
       </p>
     </>
   );

@@ -1,3 +1,4 @@
+import { useMoney } from "./Currency";
 import { useEffect, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { Pencil, UserPlus, X, Users, Wallet } from "lucide-react";
@@ -39,12 +40,7 @@ type Dialog =
   | { kind: "settings"; member: Member }
   | { kind: "add" | "invite"; request?: Invite }
   | { kind: "approve" | "pay"; item: Reward };
-const money = (n: number) =>
-  n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const date = (v: string) => v.split("-").reverse().join("/");
-const sum = (items: Reward[], key: "base" | "amount") =>
-  money(items.reduce((total, x) => total + Math.round(x[key] * 100), 0) / 100);
-
 export default function Network({
   db,
   admin,
@@ -56,6 +52,12 @@ export default function Network({
   partners: Record<string, any>[];
   onChange: () => void;
 }) {
+  const { format: money, payment } = useMoney();
+  const sum = (items: Reward[], key: "base" | "amount") =>
+    money(
+      items.reduce((total, x) => total + Math.round(x[key] * 100), 0) / 100,
+    );
+
   const [data, setData] = useState<Data>(),
     [message, say] = useState(""),
     [busy, lock] = useState(false),
@@ -587,7 +589,7 @@ export default function Network({
               <>
                 <div className="summary">
                   <b>
-                    {dialog.item.referrer} · {money(dialog.item.amount)}
+                    {dialog.item.referrer} · {payment(dialog.item.amount)}
                   </b>
                   <p>
                     {dialog.item.pct}% sobre o lucro de{" "}
