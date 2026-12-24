@@ -106,15 +106,41 @@ function offsetLabel(minutes: number) {
       ? "30 min antes do voo"
       : minutes / 60 + " h antes do voo";
 }
-function Flight({ lead }: { lead?: Lead }) {
-  if (!lead?.flight_time) return null;
+function Flight({
+  lead,
+  showIssuers = false,
+}: {
+  lead?: Lead;
+  showIssuers?: boolean;
+}) {
+  if (!lead) return null;
+  const issuers = showIssuers && (lead.ticket_issuer || lead.return_issuer);
+  if (!lead.flight_time && !issuers) return null;
   return (
     <div className="flightLabel">
-      <Plane /> Voo de ida · {lead.departure.split("-").reverse().join("/")} às{" "}
-      {lead.flight_time.slice(0, 5)} (Brasília)
-      <small className="esTime">
-        Madri · {spain(fromBrasilia(lead.departure, lead.flight_time))}
-      </small>
+      {lead.flight_time && (
+        <>
+          <Plane /> Voo de ida · {lead.departure.split("-").reverse().join("/")}{" "}
+          às {lead.flight_time.slice(0, 5)} (Brasília)
+          <small className="esTime">
+            Madri · {spain(fromBrasilia(lead.departure, lead.flight_time))}
+          </small>
+        </>
+      )}
+      {issuers && (
+        <div className="flightIssuers">
+          {lead.ticket_issuer && (
+            <div>
+              <b>Emissor</b> · {lead.ticket_issuer}
+            </div>
+          )}
+          {lead.return_issuer && (
+            <div>
+              <b>Emissor Volta Cancelada</b> · {lead.return_issuer}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -1128,7 +1154,7 @@ export default function CRM({
                 ))}
               </select>
             </label>
-            <Flight lead={selectedLead} />
+            <Flight lead={selectedLead} showIssuers />
             <div className="fields">
               <label>
                 Nome do cliente

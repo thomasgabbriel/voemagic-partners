@@ -431,6 +431,7 @@ export default function Dashboard({
   }, [db]);
   const saleEditor =
     crmReady && admin && edit?.id && !correcting && mode === "sale";
+  const issuanceReady = saleEditor && "airline" in edit;
   const partnerNote =
     crmReady && !admin && edit?.id && leadState(edit.status) === "won";
   const showNote = Boolean(saleEditor || partnerNote);
@@ -607,7 +608,14 @@ export default function Dashboard({
       if (saleEditor && memo === undefined) return;
       const { error } = await withDeadline((signal) =>
         db
-          .rpc(saleEditor ? "save_sale_with_note" : "save_entry", { d })
+          .rpc(
+            issuanceReady
+              ? "save_sale_with_issuers"
+              : saleEditor
+                ? "save_sale_with_note"
+                : "save_entry",
+            { d },
+          )
           .abortSignal(signal),
       ).catch(() => ({ error: { code: "", message: "" } }));
       if (error && !error.code) {
@@ -1215,6 +1223,16 @@ export default function Dashboard({
                         quote={mode === "quote"}
                       />
                     )}
+                    {issuanceReady && (
+                      <label>
+                        Companhia Aérea
+                        <input
+                          name="airline"
+                          maxLength={150}
+                          defaultValue={edit.airline ?? ""}
+                        />
+                      </label>
+                    )}
                     {saleEditor && (
                       <label>
                         Horário do voo de ida (Brasília) ·{" "}
@@ -1229,6 +1247,26 @@ export default function Dashboard({
                           acompanham o novo horário.
                         </small>
                       </label>
+                    )}
+                    {issuanceReady && (
+                      <>
+                        <label>
+                          Emissor
+                          <input
+                            name="ticket_issuer"
+                            maxLength={150}
+                            defaultValue={edit.ticket_issuer ?? ""}
+                          />
+                        </label>
+                        <label>
+                          Emissor Volta Cancelada
+                          <input
+                            name="return_issuer"
+                            maxLength={150}
+                            defaultValue={edit.return_issuer ?? ""}
+                          />
+                        </label>
+                      </>
                     )}
                     {edit.paid_on && (
                       <p className="hint">

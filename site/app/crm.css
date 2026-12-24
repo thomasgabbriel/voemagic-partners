@@ -677,3 +677,11 @@
   background: white;
   padding: 8px 0;
 }
+.flightIssuers {
+  overflow-wrap: anywhere;
+}
+.esTime + .flightIssuers {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid #124c5326;
+}
