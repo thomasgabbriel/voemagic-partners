@@ -992,21 +992,3 @@ th.editTitle {
     width: auto;
   }
 }
-.bonusRanking summary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 16px;
-  cursor: pointer;
-  font-size: 14px;
-  font-weight: 600;
-}
-.bonusRanking summary::-webkit-details-marker {
-  display: none;
-}
-.bonusRanking[open] summary svg {
-  transform: rotate(90deg);
-}
-.bonusRanking p {
-  margin: 12px 16px;
-}
