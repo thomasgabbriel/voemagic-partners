@@ -716,6 +716,7 @@ export default function Dashboard({
         {crmReady && admin && view === "crm" ? (
           <CRM
             db={db}
+            onEditLead={(lead) => detail(lead)}
             onIssuersSaved={(updated) =>
               set((current) => ({
                 ...current,

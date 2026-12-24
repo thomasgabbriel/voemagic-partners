@@ -280,11 +280,13 @@ function Reminder({
 export default function CRM({
   db,
   onIssuersSaved,
+  onEditLead,
   leads,
 }: {
   db: SupabaseClient;
   leads: Lead[];
   onIssuersSaved: (updated: Lead) => void;
+  onEditLead: (lead: Lead) => void;
 }) {
   const [data, setData] = useState<Result>(),
     [error, fail] = useState(""),
@@ -643,6 +645,18 @@ export default function CRM({
             <span className="groupCount" title="Tarefas concluídas">
               {done}/{group.length} concluídas
             </span>
+          )}
+          {lead && (
+            <button
+              type="button"
+              className="cardEditLead"
+              title="Editar lead"
+              aria-label={"Editar lead de " + lead.customer}
+              disabled={busy}
+              onClick={() => onEditLead(lead)}
+            >
+              <Pencil />
+            </button>
           )}
         </div>
         {lead && (

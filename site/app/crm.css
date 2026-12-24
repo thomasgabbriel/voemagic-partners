@@ -724,3 +724,25 @@
 .issuerEdit label {
   margin-top: 8px;
 }
+.cardTop:has(.cardEditLead) {
+  flex-wrap: nowrap;
+}
+.cardTop .groupName {
+  min-width: 0;
+}
+.cardTop .groupCount {
+  white-space: nowrap;
+}
+.cardTop .cardEditLead {
+  flex: none;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  margin-left: 3px;
+  border-radius: 9px;
+}
+.cardEditLead svg {
+  width: 16px;
+  height: 16px;
+}
