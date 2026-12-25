@@ -1,9 +1,11 @@
+import { type TaskKind, isCustom, shortName } from "./TaskKind";
 import { FlightDuration } from "./FlightDuration";
 import { spain, fromBrasilia } from "./NoticeTime";
 import Notices from "./Notices";
 import { useEffect, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  ClipboardList,
   Columns3,
   List,
   GripVertical,
@@ -26,11 +28,60 @@ const kinds = {
   followup: { name: "Realizar follow-up com o cliente", icon: MessagesSquare },
   return: { name: "Comprar passagem de volta cancelável", icon: Ticket },
 };
-const shortNames = {
-  checkin: "Check-in",
-  followup: "Follow-up",
-  return: "Volta cancelável",
-};
+function taskName(kind: TaskKind) {
+  return isCustom(kind) ? shortName(kind) : kinds[kind].name;
+}
+
+function TaskKindField({ initial = "checkin" }: { initial?: TaskKind }) {
+  const [selected, select] = useState(isCustom(initial) ? "custom" : initial);
+  const [title, setTitle] = useState(
+    isCustom(initial) ? shortName(initial) : "",
+  );
+  return (
+    <>
+      <label>
+        Tipo de tarefa
+        <select
+          name="kind"
+          value={selected}
+          onChange={(e) => select(e.target.value)}
+        >
+          {Object.entries(kinds).map(([v, k]) => (
+            <option key={v} value={v}>
+              {k.name}
+            </option>
+          ))}
+          <option value="custom">Outra tarefa</option>
+        </select>
+      </label>
+      {selected === "custom" && (
+        <label>
+          Nome da tarefa
+          <input
+            type="text"
+            placeholder="Ex. Confirmar bagagem"
+            required
+            maxLength={100}
+            value={title}
+            onChange={(e) => {
+              const text = e.currentTarget.value;
+              e.currentTarget.setCustomValidity(
+                text.trim() ? "" : "Informe o nome da tarefa.",
+              );
+              setTitle(text);
+            }}
+          />
+        </label>
+      )}
+      <input
+        type="hidden"
+        name="task_kind"
+        value={selected === "custom" ? "custom:" + title.trim() : selected}
+      />
+    </>
+  );
+}
+
 type Task = {
   id: string;
   revision: number;
@@ -38,7 +89,7 @@ type Task = {
   batch_id?: string | null;
   customer: string;
   phone: string;
-  kind: keyof typeof kinds;
+  kind: TaskKind;
   reminder: string;
   before_minutes?: number | null;
   alerts?: number[] | null;
@@ -118,7 +169,13 @@ function Flight({
 }) {
   if (!lead) return null;
   const issuers = showIssuers && (lead.ticket_issuer || lead.return_issuer);
-  if (!lead.flight_time && !lead.flight_minutes && !issuers && !children)
+  if (
+    !lead.flight_time &&
+    !lead.airline &&
+    !lead.flight_minutes &&
+    !issuers &&
+    !children
+  )
     return null;
   return (
     <div className="flightLabel">
@@ -130,6 +187,9 @@ function Flight({
             Madri · {spain(fromBrasilia(lead.departure, lead.flight_time))}
           </small>
         </>
+      )}
+      {lead.airline && (
+        <div className="flightAirline">Companhia aérea · {lead.airline}</div>
       )}
       <FlightDuration minutes={lead.flight_minutes} />
       {issuers && (
@@ -585,9 +645,11 @@ export default function CRM({
   }
   const shown = tasks.filter(
     (t) =>
-      (!kind || t.kind === kind) &&
+      (!kind || (kind === "custom" ? isCustom(t.kind) : t.kind === kind)) &&
       (!filter || statusOf(t, now) === filter) &&
-      (normalize(t.customer + " " + t.phone + " " + t.notes).includes(term) ||
+      (normalize(
+        t.customer + " " + t.phone + " " + taskName(t.kind) + " " + t.notes,
+      ).includes(term) ||
         matchLead(byLead.get(t.lead))),
   );
   const groups = new Map<string, Task[]>();
@@ -698,7 +760,7 @@ export default function CRM({
           const day = date.split("-").reverse().join("/");
           const state = statusOf(item, now);
           const title =
-            kinds[item.kind].name +
+            taskName(item.kind) +
             " · " +
             day +
             " às " +
@@ -720,7 +782,7 @@ export default function CRM({
             >
               <span className="taskTitle">
                 {item.done ? <Check /> : <i />}
-                {shortNames[item.kind]}
+                {shortName(item.kind)}
               </span>
               <time dateTime={next}>
                 BR · {day} · {hour}
@@ -763,7 +825,7 @@ export default function CRM({
   function renderRow(t: Task) {
     const [day, hour] = local(nextAlert(t, now)).split("T"),
       state = statusOf(t, now),
-      Icon = kinds[t.kind].icon;
+      Icon = isCustom(t.kind) ? ClipboardList : kinds[t.kind].icon;
     const lead = byLead.get(t.lead);
     return (
       <div key={t.id} id={"crm-" + t.id} className="crmRow">
@@ -789,7 +851,7 @@ export default function CRM({
             </a>
           </div>
           <div className="crmKind">
-            <Icon /> {kinds[t.kind].name}
+            <Icon /> {taskName(t.kind)}
             <small>
               {lead
                 ? lead.origin + " → " + lead.destination
@@ -912,7 +974,7 @@ export default function CRM({
               aria-label="Pesquisar tarefas"
               value={query}
               onChange={(e) => search(e.target.value)}
-              placeholder="Cliente, influencer, WhatsApp ou observações"
+              placeholder="Cliente, tarefa, influencer, WhatsApp ou observações"
             />
           </div>
           <select
@@ -926,6 +988,7 @@ export default function CRM({
                 {k.name}
               </option>
             ))}
+            <option value="custom">Tarefas personalizadas</option>
           </select>
           <select
             aria-label="Filtrar status"
@@ -1034,7 +1097,7 @@ export default function CRM({
                       ? "Venda Confirmada"
                       : (groups.get(groupKey(drag.task))?.length ?? 0) > 1
                         ? "Mover cartão do cliente"
-                        : kinds[drag.task.kind].name}
+                        : taskName(drag.task.kind)}
                   </small>
                 </div>
               </>
@@ -1109,7 +1172,10 @@ export default function CRM({
               e.preventDefault();
               if (issuers || busy) return;
               const form = new FormData(e.currentTarget);
+              const taskKinds = form.getAll("task_kind");
+              form.delete("task_kind");
               if (rows.length === 1) {
+                form.set("kind", taskKinds[0]);
                 change(
                   draft.id ? "edit" : "create",
                   draft,
@@ -1118,7 +1184,7 @@ export default function CRM({
                 return;
               }
               const items = rows.map((_, i) => ({
-                kind: form.getAll("kind")[i],
+                kind: taskKinds[i],
                 local_time: form.getAll("local_time")[i],
                 before_minutes: form.getAll("before_minutes")[i],
                 alerts: form.getAll("alerts")[i],
@@ -1341,19 +1407,7 @@ export default function CRM({
                     Remover tarefa {i + 1}
                   </button>
                 )}
-                <label>
-                  Tipo de tarefa
-                  <select
-                    name="kind"
-                    defaultValue={key === 0 ? draft.kind : "followup"}
-                  >
-                    {Object.entries(kinds).map(([v, k]) => (
-                      <option key={v} value={v}>
-                        {k.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <TaskKindField initial={key === 0 ? draft.kind : "followup"} />
                 <Reminder
                   lead={selectedLead}
                   draft={draft}

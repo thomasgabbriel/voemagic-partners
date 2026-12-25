@@ -710,6 +710,7 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+.flightAirline + .flightIssuers,
 .flightDuration + .flightIssuers,
 .esTime + .flightIssuers {
   margin-top: 9px;
@@ -757,4 +758,18 @@
 .cardEditLead svg {
   width: 16px;
   height: 16px;
+}
+
+.flightAirline {
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+}
+.crm .taskTitle,
+.crm .crmKind,
+.crm .noticeItem span,
+.floatingCard small {
+  overflow-wrap: anywhere;
+}
+.crm .taskTitle i, .crm .taskTitle svg {
+  flex-shrink: 0;
 }

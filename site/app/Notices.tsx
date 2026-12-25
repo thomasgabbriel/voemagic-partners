@@ -1,3 +1,4 @@
+import { type TaskKind, shortName } from "./TaskKind";
 import { spain } from "./NoticeTime";
 import { useEffect, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -13,11 +14,6 @@ const labels = {
   unknown: "Sem confirmação",
   expired: "Expirado",
 };
-const names = {
-  checkin: "Check-in",
-  followup: "Follow-up",
-  return: "Volta cancelável",
-};
 type Settings = Destinations & {
   telegram: boolean;
   email: boolean;
@@ -31,7 +27,7 @@ type Settings = Destinations & {
     state: keyof typeof labels;
     test: boolean;
     customer?: string;
-    kind?: keyof typeof names;
+    kind?: TaskKind;
   }[];
 };
 export default function Notices({ db }: { db: SupabaseClient }) {
@@ -280,7 +276,7 @@ export default function Notices({ db }: { db: SupabaseClient }) {
               {h.test
                 ? "Teste"
                 : h.kind
-                  ? names[h.kind] + " · " + h.customer
+                  ? shortName(h.kind) + " · " + h.customer
                   : "Tarefa removida"}
               <small>
                 {destinationLabel(h.target)} ·{" "}
