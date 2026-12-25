@@ -32,7 +32,13 @@ function taskName(kind: TaskKind) {
   return isCustom(kind) ? shortName(kind) : kinds[kind].name;
 }
 
-function TaskKindField({ initial = "checkin" }: { initial?: TaskKind }) {
+function TaskKindField({
+  initial = "checkin",
+  customReady,
+}: {
+  initial?: TaskKind;
+  customReady: boolean;
+}) {
   const [selected, select] = useState(isCustom(initial) ? "custom" : initial);
   const [title, setTitle] = useState(
     isCustom(initial) ? shortName(initial) : "",
@@ -51,7 +57,7 @@ function TaskKindField({ initial = "checkin" }: { initial?: TaskKind }) {
               {k.name}
             </option>
           ))}
-          <option value="custom">Outra tarefa</option>
+          {customReady && <option value="custom">Outra tarefa</option>}
         </select>
       </label>
       {selected === "custom" && (
@@ -633,6 +639,10 @@ export default function CRM({
       Number(a.done) - Number(b.done) ||
       Date.parse(nextAlert(a, now)) - Date.parse(nextAlert(b, now)),
   );
+  // A migração instala a duração e os tipos personalizados na mesma transação.
+  const customReady =
+    leads.some((lead) => "flight_minutes" in lead) ||
+    tasks.some((task) => isCustom(task.kind));
   const byLead = new Map(leads.map((l) => [l.id, l]));
   const term = normalize(query.trim());
   function matchLead(l?: Lead) {
@@ -988,7 +998,9 @@ export default function CRM({
                 {k.name}
               </option>
             ))}
-            <option value="custom">Tarefas personalizadas</option>
+            {customReady && (
+              <option value="custom">Tarefas personalizadas</option>
+            )}
           </select>
           <select
             aria-label="Filtrar status"
@@ -1407,7 +1419,10 @@ export default function CRM({
                     Remover tarefa {i + 1}
                   </button>
                 )}
-                <TaskKindField initial={key === 0 ? draft.kind : "followup"} />
+                <TaskKindField
+                  customReady={customReady}
+                  initial={key === 0 ? draft.kind : "followup"}
+                />
                 <Reminder
                   lead={selectedLead}
                   draft={draft}
