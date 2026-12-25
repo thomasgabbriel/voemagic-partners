@@ -710,6 +710,12 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+.flightBooking {
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.flightBooking + .flightIssuers,
 .flightAirline + .flightIssuers,
 .flightDuration + .flightIssuers,
 .esTime + .flightIssuers {

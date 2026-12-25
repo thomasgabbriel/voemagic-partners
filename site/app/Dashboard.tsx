@@ -1300,6 +1300,31 @@ export default function Dashboard({
                             minutes={edit.flight_minutes}
                           />
                         )}
+                        {"booking_locator" in edit && (
+                          <>
+                            <label>
+                              Localizador
+                              <input
+                                type="text"
+                                name="booking_locator"
+                                maxLength={40}
+                                autoComplete="off"
+                                spellCheck={false}
+                                defaultValue={edit.booking_locator ?? ""}
+                              />
+                            </label>
+                            <label>
+                              Sobrenome Passageiro
+                              <input
+                                type="text"
+                                name="passenger_surname"
+                                maxLength={150}
+                                autoComplete="off"
+                                defaultValue={edit.passenger_surname ?? ""}
+                              />
+                            </label>
+                          </>
+                        )}
                         <label>
                           Emissor
                           <input

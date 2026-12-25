@@ -179,6 +179,8 @@ function Flight({
     !lead.flight_time &&
     !lead.airline &&
     !lead.flight_minutes &&
+    !lead.booking_locator &&
+    !lead.passenger_surname &&
     !issuers &&
     !children
   )
@@ -198,6 +200,16 @@ function Flight({
         <div className="flightAirline">Companhia aérea · {lead.airline}</div>
       )}
       <FlightDuration minutes={lead.flight_minutes} />
+      {lead.booking_locator && (
+        <div className="flightBooking">
+          <b>Localizador</b> · {lead.booking_locator}
+        </div>
+      )}
+      {lead.passenger_surname && (
+        <div className="flightBooking">
+          <b>Sobrenome Passageiro</b> · {lead.passenger_surname}
+        </div>
+      )}
       {issuers && (
         <div className="flightIssuers">
           {lead.ticket_issuer && (
@@ -649,7 +661,15 @@ export default function CRM({
     return (
       !!l &&
       normalize(
-        [l.customer, l.phone, l.influencer, l.origin, l.destination].join(" "),
+        [
+          l.customer,
+          l.phone,
+          l.influencer,
+          l.origin,
+          l.destination,
+          l.booking_locator,
+          l.passenger_surname,
+        ].join(" "),
       ).includes(term)
     );
   }
@@ -984,7 +1004,7 @@ export default function CRM({
               aria-label="Pesquisar tarefas"
               value={query}
               onChange={(e) => search(e.target.value)}
-              placeholder="Cliente, tarefa, influencer, WhatsApp ou observações"
+              placeholder="Cliente, localizador, sobrenome, tarefa, influencer, WhatsApp ou observações"
             />
           </div>
           <select
