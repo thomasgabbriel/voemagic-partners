@@ -699,6 +699,18 @@
   font-weight: 500;
   overflow-wrap: anywhere;
 }
+.flightDuration {
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.flightDuration.longFlight,
+.leadEditor input.longFlight {
+  color: #b01824;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.flightDuration + .flightIssuers,
 .esTime + .flightIssuers {
   margin-top: 9px;
   padding-top: 9px;

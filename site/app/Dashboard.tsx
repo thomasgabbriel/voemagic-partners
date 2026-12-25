@@ -1,5 +1,6 @@
 "use client";
 import { Currency, useMoney, useCurrencyChoice } from "./Currency";
+import { FlightDurationField, parseDuration } from "./FlightDuration";
 import CRM from "./CRM";
 import Network from "./Network";
 import FinancialFields, { decimalValue } from "./FinancialFields";
@@ -595,6 +596,15 @@ export default function Dashboard({
     e.preventDefault();
     if (!db || busy) return;
     const d: Row = Object.fromEntries(new FormData(e.currentTarget));
+    if ("flight_duration" in d) {
+      const minutes = parseDuration(d.flight_duration);
+      if (Number.isNaN(minutes)) {
+        say("Confira o tempo de voo.");
+        return;
+      }
+      d.flight_minutes = minutes;
+      delete d.flight_duration;
+    }
     for (const key of ["quote", "quote_cost", "gross", "cost"]) {
       if (typeof d[key] === "string") d[key] = decimalValue(d[key]);
     }
@@ -1284,6 +1294,12 @@ export default function Dashboard({
                     )}
                     {issuanceReady && (
                       <>
+                        {"flight_minutes" in edit && (
+                          <FlightDurationField
+                            key={edit.id}
+                            minutes={edit.flight_minutes}
+                          />
+                        )}
                         <label>
                           Emissor
                           <input

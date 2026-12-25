@@ -1,3 +1,4 @@
+import { FlightDuration } from "./FlightDuration";
 import { spain, fromBrasilia } from "./NoticeTime";
 import Notices from "./Notices";
 import { useEffect, useRef, useState } from "react";
@@ -117,7 +118,8 @@ function Flight({
 }) {
   if (!lead) return null;
   const issuers = showIssuers && (lead.ticket_issuer || lead.return_issuer);
-  if (!lead.flight_time && !issuers && !children) return null;
+  if (!lead.flight_time && !lead.flight_minutes && !issuers && !children)
+    return null;
   return (
     <div className="flightLabel">
       {lead.flight_time && (
@@ -129,6 +131,7 @@ function Flight({
           </small>
         </>
       )}
+      <FlightDuration minutes={lead.flight_minutes} />
       {issuers && (
         <div className="flightIssuers">
           {lead.ticket_issuer && (
