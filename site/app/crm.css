@@ -791,8 +791,38 @@
   --tint: #fff0dd;
 }
 .taskCalendar .doing {
-  --accent: #16589c;
-  --tint: #e6f2ff;
+  --accent: #694393;
+  --tint: #f3ecfd;
+}
+.taskCalendar .departure {
+  --accent: #1355a5;
+  --tint: #deedff;
+}
+.dayView .dayEntry.departure {
+  background: var(--tint);
+  color: var(--accent);
+  border-radius: 9px;
+  padding: 10px 12px;
+  margin-top: 12px;
+  font-size: 13px;
+}
+.dayEntry.departure .entryTop b {
+  background: var(--accent);
+  color: white;
+}
+.dayEntry.departure small,
+.dayEntry.departure .entryTop svg {
+  color: var(--accent);
+}
+.monthCell .calCount.hasFlight {
+  background: #1355a5;
+  color: white;
+  width: 32px;
+}
+.hasFlight svg {
+  width: 12px;
+  height: 12px;
+  margin-right: 2px;
 }
 .taskCalendar .late {
   --accent: #b32334;

@@ -1015,9 +1015,15 @@ export default function CRM({
           <select
             aria-label="Filtrar tipo"
             value={kind}
-            onChange={(e) => choose(e.target.value)}
+            onChange={(e) => {
+              choose(e.target.value);
+              if (e.target.value === "departure") select("");
+            }}
           >
             <option value="">Todos os tipos</option>
+            {view === "calendar" && (
+              <option value="departure">Embarques</option>
+            )}
             {Object.entries(kinds).map(([v, k]) => (
               <option key={v} value={v}>
                 {k.name}
@@ -1029,6 +1035,7 @@ export default function CRM({
           </select>
           <select
             aria-label="Filtrar status"
+            disabled={kind === "departure"}
             value={filter}
             onChange={(e) => select(e.target.value)}
           >
@@ -1047,13 +1054,22 @@ export default function CRM({
         </div>
         <div className="boardTools">
           <div>
-            <button aria-pressed={board} onClick={() => setView("board")}>
+            <button
+              aria-pressed={board}
+              onClick={() => {
+                if (kind === "departure") choose("");
+                setView("board");
+              }}
+            >
               <Columns3 />
               Quadro
             </button>
             <button
               aria-pressed={view === "list"}
-              onClick={() => setView("list")}
+              onClick={() => {
+                if (kind === "departure") choose("");
+                setView("list");
+              }}
             >
               <List />
               Lista
@@ -1098,6 +1114,32 @@ export default function CRM({
               today={today}
               edit={edit}
               create={(day) => edit(undefined, undefined, day)}
+              departures={
+                !filter && (!kind || kind === "departure")
+                  ? leads
+                      .filter(
+                        (l) =>
+                          l.confirmed &&
+                          !l.deleted_at &&
+                          l.departure &&
+                          l.flight_time &&
+                          matchLead(l),
+                      )
+                      .map((l) => ({
+                        task: null,
+                        id: l.id,
+                        customer: l.customer,
+                        day: l.departure,
+                        hour: l.flight_time.slice(0, 5),
+                        at: fromBrasilia(l.departure, l.flight_time),
+                        route:
+                          l.origin && l.destination
+                            ? l.origin + " → " + l.destination
+                            : "",
+                        airline: l.airline,
+                      }))
+                  : []
+              }
               entries={shown.flatMap((task) => {
                 const offsets = alertOffsets(task);
                 const lead = byLead.get(task.lead);
