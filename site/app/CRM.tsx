@@ -1,3 +1,4 @@
+import TaskCalendar from "./TaskCalendar";
 import { type TaskKind, isCustom, shortName } from "./TaskKind";
 import { FlightDuration } from "./FlightDuration";
 import { spain, fromBrasilia } from "./NoticeTime";
@@ -88,7 +89,7 @@ function TaskKindField({
   );
 }
 
-type Task = {
+export type Task = {
   id: string;
   revision: number;
   lead: string | null;
@@ -378,7 +379,8 @@ export default function CRM({
     [reload, refresh] = useState(0),
     [draft, setDraft] = useState<Partial<Task>>(),
     [detail, setDetail] = useState("");
-  const [board, setBoard] = useState(true);
+  const [view, setView] = useState<"board" | "list" | "calendar">("board");
+  const board = view === "board";
   const [drag, setDrag] = useState<Drag>();
   const start = useRef<{
     task: Card;
@@ -523,7 +525,7 @@ export default function CRM({
   const [rows, setRows] = useState([0]);
   const nextRow = useRef(1);
   const [changed, setChanged] = useState(false);
-  function edit(t?: Task, lead?: Lead) {
+  function edit(t?: Task, lead?: Lead, day?: string) {
     setChanged(false);
     setRows([0]);
     say("");
@@ -533,6 +535,9 @@ export default function CRM({
         ? { ...t, lead: leads.some((l) => l.id === t.lead) ? t.lead : "" }
         : {
             ...empty,
+            ...(day
+              ? { reminder: new Date(fromBrasilia(day, "09:00")).toISOString() }
+              : {}),
             kind: "checkin",
             ...(lead
               ? { lead: lead.id, customer: lead.customer, phone: lead.phone }
@@ -1028,7 +1033,7 @@ export default function CRM({
             onChange={(e) => select(e.target.value)}
           >
             <option value="">Todos os status</option>
-            <option>Sem tarefas</option>
+            {view !== "calendar" && <option>Sem tarefas</option>}
             {Object.keys(colors).map((s) => (
               <option key={s}>{s}</option>
             ))}
@@ -1042,20 +1047,32 @@ export default function CRM({
         </div>
         <div className="boardTools">
           <div>
-            <button aria-pressed={board} onClick={() => setBoard(true)}>
+            <button aria-pressed={board} onClick={() => setView("board")}>
               <Columns3 />
               Quadro
             </button>
-            <button aria-pressed={!board} onClick={() => setBoard(false)}>
+            <button
+              aria-pressed={view === "list"}
+              onClick={() => setView("list")}
+            >
               <List />
               Lista
+            </button>
+            <button
+              aria-pressed={view === "calendar"}
+              onClick={() => {
+                setView("calendar");
+                if (filter === "Sem tarefas") select("");
+              }}
+            >
+              <CalendarDays /> Calendário
             </button>
           </div>
           {board && (
             <small>Arraste pela alça ou escolha a etapa no cartão.</small>
           )}
         </div>
-        {!board && (
+        {view === "list" && (
           <div className="crmGrid crmHead">
             <span>Lembrete</span>
             <span>Cliente</span>
@@ -1064,7 +1081,7 @@ export default function CRM({
             <span>Ações</span>
           </div>
         )}
-        {!shown.length && !sales.length && (
+        {view !== "calendar" && !shown.length && !sales.length && (
           <p className="crmEmpty">
             {!data
               ? error
@@ -1075,7 +1092,37 @@ export default function CRM({
                 : "Nenhuma tarefa cadastrada. Use Nova tarefa para começar."}
           </p>
         )}
-        {board ? (
+        {view === "calendar" ? (
+          data && (
+            <TaskCalendar
+              today={today}
+              edit={edit}
+              create={(day) => edit(undefined, undefined, day)}
+              entries={shown.flatMap((task) => {
+                const offsets = alertOffsets(task);
+                const lead = byLead.get(task.lead);
+                return (offsets.length ? offsets : [null]).map((offset) => {
+                  const at =
+                    Date.parse(task.reminder) +
+                    ((task.before_minutes ?? 0) - (offset ?? 0)) * 60000;
+                  const [day, hour] = local(at).split("T");
+                  return {
+                    task,
+                    at,
+                    day,
+                    hour,
+                    advance: offset === null ? "" : offsetLabel(offset),
+                    route:
+                      lead?.origin && lead.destination
+                        ? lead.origin + " → " + lead.destination
+                        : "",
+                    status: statusOf(task, now),
+                  };
+                });
+              })}
+            />
+          )
+        ) : board ? (
           <div className="kanban">
             {columns.map((c) => {
               const unassigned = sales.filter((t) => t.stage === c.id);
